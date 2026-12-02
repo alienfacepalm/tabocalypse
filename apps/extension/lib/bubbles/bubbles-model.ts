@@ -25,7 +25,17 @@ import {
   priorityForTodo,
   priorityFromListIndex,
 } from "./bubbles-priority";
-import type { IBubbleNode, IBubbleRecord } from "./bubbles-types";
+import {
+  buildWeatherDaysDetail,
+  buildWeatherNowDetail,
+} from "./bubbles-records-detail";
+import { scoreBubbleTree } from "./bubbles-score";
+import {
+  BUBBLE_WIDGET_HUES,
+  type IBubbleNode,
+  type IBubbleRecord,
+  type TBubbleSortMode,
+} from "./bubbles-types";
 
 export interface IBubblesLiveWeather {
   forecast: IWeatherForecast;
@@ -53,6 +63,8 @@ export interface IBubblesModelInput {
   weather?: IBubblesLiveWeather | null;
   /** Manual pin ids from settings (`bubblePinnedIds`). */
   bubblePinnedIds?: string[];
+  bubbleSortMode?: TBubbleSortMode;
+  bubbleManualRanks?: Record<string, number>;
   /** When true, omit mock bookmark/top-site children even if APIs are empty. */
   preferEmptyOverMock?: boolean;
   searchQuery?: string;
@@ -73,6 +85,29 @@ const MOCK_TOP_SITES: { title: string; url: string }[] = [
 ];
 
 const ALL_WIDGET_KEYS = Object.keys(WIDGET_LABELS) as TWidgetKey[];
+
+const DAY_MS = 86_400_000;
+
+function widgetHue(storageKey: string, fallback: number): number {
+  return BUBBLE_WIDGET_HUES[storageKey] ?? fallback;
+}
+
+function applyManualRanks(nodes: IBubbleNode[], ranks: Record<string, number> | undefined): IBubbleNode[] {
+  if (!ranks || Object.keys(ranks).length === 0) {
+    return nodes.map((n) => ({
+      ...n,
+      children: n.children ? applyManualRanks(n.children, ranks) : undefined,
+    }));
+  }
+  return nodes.map((node) => {
+    const manual = ranks[node.id];
+    return {
+      ...node,
+      manualRank: manual != null ? manual : node.manualRank,
+      children: node.children ? applyManualRanks(node.children, ranks) : undefined,
+    };
+  });
+}
 
 function pinnedNoteIds(notePanels: INotePanel[]): Set<string> {
   const out = new Set<string>();
@@ -113,6 +148,7 @@ function boostTree(nodes: IBubbleNode[], query: string): IBubbleNode[] {
 }
 
 function buildTodoBubble(todos: ITodoItem[], accentIndex: number): IBubbleNode {
+  const hue = widgetHue("todo", accentIndex * 17);
   const children: IBubbleNode[] = todos.slice(0, 12).map((todo, index) => {
     const title = todo.text.trim() || "Untitled to-do";
     const record: IBubbleRecord = {
@@ -129,6 +165,10 @@ function buildTodoBubble(todos: ITodoItem[], accentIndex: number): IBubbleNode {
       priority: priorityForTodo(todo.done) * (1 - index * 0.02),
       action: { type: "openRecords" as const },
       accentIndex,
+      hue,
+      opens: todo.done ? 0 : Math.max(1, 6 - index),
+      done: todo.done,
+      glance: todo.done ? "Done" : "Open",
       records: [record],
     };
   });
@@ -142,6 +182,8 @@ function buildTodoBubble(todos: ITodoItem[], accentIndex: number): IBubbleNode {
     priority: priorityForGroup("todo"),
     action: { type: "expand" },
     accentIndex,
+    hue,
+    glance: `${openCount} open`,
     children,
     records: children.flatMap((c) => c.records ?? []),
     surface: {
@@ -159,9 +201,11 @@ function buildNotesBubble(
   accentIndex: number,
 ): IBubbleNode {
   const pinned = pinnedNoteIds(notePanels);
+  const hue = widgetHue("notes", accentIndex * 17);
   const sorted = [...notes].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 12);
   const children: IBubbleNode[] = sorted.map((note) => {
     const title = note.text.trim().split(/\s+/).slice(0, 6).join(" ") || "Empty note";
+    const ageDays = Math.max(0, (nowMs - note.updatedAt) / DAY_MS);
     const record: IBubbleRecord = {
       id: note.id,
       kind: "note",
@@ -180,6 +224,10 @@ function buildNotesBubble(
       }),
       action: { type: "openRecords" as const },
       accentIndex,
+      hue,
+      ageDays,
+      opens: pinned.has(note.id) ? 8 : Math.max(1, Math.round(14 - ageDays)),
+      pinned: pinned.has(note.id),
       records: [record],
     };
   });
@@ -190,6 +238,8 @@ function buildNotesBubble(
     priority: priorityForGroup("notes"),
     action: { type: "expand" },
     accentIndex,
+    hue,
+    glance: notes.length === 1 ? "1 note" : `${notes.length} notes`,
     children,
     records: children.flatMap((c) => c.records ?? []),
     surface: {
@@ -207,9 +257,14 @@ function buildLinkGroup(input: {
   items: { id: string; title?: string; url?: string }[];
   mock: boolean;
   accentIndex: number;
+  hue: number;
+  topSites?: boolean;
 }): IBubbleNode {
   const children: IBubbleNode[] = input.items.slice(0, 14).map((item, index) => {
     const record = linkRecord({ ...item, mock: input.mock });
+    const opens = input.topSites
+      ? Math.max(1, input.items.length - index)
+      : Math.max(1, Math.round((index + 1) * 2));
     return {
       id: `${input.id}:${item.id}`,
       label: record.title,
@@ -217,6 +272,10 @@ function buildLinkGroup(input: {
       priority: priorityFromListIndex(index, input.items.length),
       action: { type: "openRecords" as const },
       accentIndex: input.accentIndex,
+      hue: input.hue,
+      opens,
+      ageDays: input.topSites ? null : index * 3 + 2,
+      glance: input.topSites ? `#${index + 1}` : undefined,
       records: [record],
     };
   });
@@ -227,6 +286,10 @@ function buildLinkGroup(input: {
     priority: priorityForGroup(input.groupKind),
     action: { type: "expand" },
     accentIndex: input.accentIndex,
+    hue: input.hue,
+    glance: input.topSites
+      ? `${children.length} sites`
+      : `${children.length} saved`,
     children,
     records: children.flatMap((c) => c.records ?? []),
     surface: {
@@ -241,27 +304,33 @@ function buildWeatherBubble(
   weather: IBubblesLiveWeather | null | undefined,
   accentIndex: number,
 ): IBubbleNode {
-  const records: IBubbleRecord[] = [];
-  let surface: IBubbleNode["surface"] = {
+  const hue = widgetHue("weather", accentIndex * 17);
+  let parentSurface: IBubbleNode["surface"] = {
     type: "text",
     primary: "…",
     secondary: "loading",
   };
+  let glance = "Loading";
+
+  const nowRecords: IBubbleRecord[] = [];
+  const dayRecords: IBubbleRecord[] = [];
 
   if (weather?.forecast) {
     const { forecast, temperatureUnit, locale, stale } = weather;
     const temp = formatTemperatureValue(forecast.current.temperature, temperatureUnit, locale);
-    surface = {
+    glance = forecast.current.summary;
+    parentSurface = {
       type: "weather",
       code: forecast.current.code,
       temperatureLabel: temp,
       summary: forecast.current.summary,
     };
-    records.push({
+    nowRecords.push({
       id: "weather:now",
       kind: "weather",
-      title: `${temp} · ${forecast.current.summary}`,
+      title: "Right now",
       subtitle: [
+        `${temp} · ${forecast.current.summary}`,
         forecast.current.feelsLike != null
           ? `Feels ${formatTemperatureValue(forecast.current.feelsLike, temperatureUnit, locale)}`
           : null,
@@ -280,7 +349,7 @@ function buildWeatherBubble(
     for (const day of forecast.daily.slice(0, 10)) {
       const high = formatTemperatureValue(day.high, temperatureUnit, locale);
       const low = formatTemperatureValue(day.low, temperatureUnit, locale);
-      records.push({
+      dayRecords.push({
         id: `weather:day:${day.date}`,
         kind: "weather",
         title: `${day.date} · ${day.summary}`,
@@ -295,27 +364,87 @@ function buildWeatherBubble(
       });
     }
   } else {
-    records.push({
+    nowRecords.push({
       id: "weather:pending",
       kind: "weather",
-      title: "Weather",
+      title: "Right now",
       subtitle: "Loading forecast from Open-Meteo…",
     });
   }
 
-  return {
-    id: "widget:weather",
-    label: WIDGET_LABELS.weather,
+  const nowDetail =
+    weather?.forecast != null
+      ? buildWeatherNowDetail(weather.forecast, weather.temperatureUnit, weather.locale)
+      : undefined;
+  const daysDetail =
+    weather?.forecast != null
+      ? buildWeatherDaysDetail(weather.forecast, weather.temperatureUnit, weather.locale)
+      : undefined;
+
+  const nowChild: IBubbleNode = {
+    id: "weather:right-now",
+    label: "Right now",
     kind: "widget",
     priority: priorityForGroup("weather"),
     action: { type: "openRecords" },
     accentIndex,
-    records,
-    surface,
+    hue,
+    opens: 22,
+    ageDays: 0,
+    glance: parentSurface.type === "weather" ? parentSurface.summary : glance,
+    records: nowRecords,
+    detail: nowDetail,
+    surface:
+      parentSurface.type === "weather"
+        ? parentSurface
+        : { type: "text", primary: "…", secondary: "loading" },
+  };
+
+  const children: IBubbleNode[] = [nowChild];
+  if (dayRecords.length > 0) {
+    const nextRain = dayRecords.find((d) => /rain|storm|snow/i.test(d.title));
+    children.push({
+      id: "weather:ten-day",
+      label: "10 Day",
+      kind: "widget",
+      priority: priorityForGroup("weather") * 0.92,
+      action: { type: "openRecords" },
+      accentIndex,
+      hue,
+      opens: 12,
+      ageDays: 1,
+      glance: nextRain ? "Rain ahead" : `${dayRecords.length} days`,
+      records: dayRecords,
+      detail: daysDetail,
+      surface: {
+        type: "text",
+        primary: String(dayRecords.length),
+        secondary: "days",
+      },
+    });
+  }
+
+  return {
+    id: "group:weather",
+    label: WIDGET_LABELS.weather,
+    kind: "group",
+    priority: priorityForGroup("weather"),
+    action: { type: "expand" },
+    accentIndex,
+    hue,
+    hero: true,
+    opens: 48,
+    ageDays: 0,
+    glance,
+    children,
+    records: [...nowRecords, ...dayRecords],
+    surface: parentSurface,
+    detail: nowDetail,
   };
 }
 
 function buildClockBubble(clockLabel: string | undefined, accentIndex: number): IBubbleNode {
+  const hue = widgetHue("clock", accentIndex * 17);
   return {
     id: "widget:clock",
     label: WIDGET_LABELS.clock,
@@ -323,6 +452,10 @@ function buildClockBubble(clockLabel: string | undefined, accentIndex: number): 
     priority: priorityForGroup("clock"),
     action: { type: "openRecords" },
     accentIndex,
+    hue,
+    opens: 22,
+    ageDays: 0,
+    glance: clockLabel ? "Right now" : "Local",
     surface: {
       type: "text",
       primary: clockLabel || "––:––",
@@ -365,6 +498,7 @@ function buildCryptoBubble(
       subtitle: "Add coins under the Crypto panel in Classic HUD",
     });
   }
+  const hue = widgetHue("crypto", accentIndex * 17);
   return {
     id: "widget:crypto",
     label: WIDGET_LABELS.crypto,
@@ -372,6 +506,9 @@ function buildCryptoBubble(
     priority: priorityForGroup("crypto"),
     action: { type: "openRecords" },
     accentIndex,
+    hue,
+    opens: Math.max(3, list.length),
+    glance: list.length > 0 ? "Markets" : "Watchlist",
     records,
     surface: {
       type: "text",
@@ -387,7 +524,9 @@ function buildSimpleWidgetBubble(input: {
   surfacePrimary: string;
   surfaceSecondary?: string;
   records: IBubbleRecord[];
+  hue?: number;
 }): IBubbleNode {
+  const hue = input.hue ?? widgetHue(input.key, input.accentIndex * 17);
   return {
     id: `widget:${input.key}`,
     label: WIDGET_LABELS[input.key],
@@ -395,7 +534,10 @@ function buildSimpleWidgetBubble(input: {
     priority: priorityForGroup(input.key),
     action: { type: "openRecords" },
     accentIndex: input.accentIndex,
+    hue,
+    opens: 3,
     records: input.records,
+    glance: input.surfaceSecondary,
     surface: {
       type: "text",
       primary: input.surfacePrimary,
@@ -410,6 +552,7 @@ function buildPluginDeckBubble(
 ): IBubbleNode | null {
   const enabled = (plugins ?? []).filter((p) => p.enabled);
   if (enabled.length === 0) return null;
+  const hue = widgetHue("pluginDeck", accentIndex * 17);
   return {
     id: "widget:pluginDeck",
     label: "Plugin deck",
@@ -417,6 +560,9 @@ function buildPluginDeckBubble(
     priority: priorityForGroup("pluginDeck"),
     action: { type: "openRecords" },
     accentIndex,
+    hue,
+    opens: enabled.length,
+    glance: enabled.length === 1 ? "1 pack" : `${enabled.length} plugins`,
     surface: {
       type: "text",
       primary: String(enabled.length),
@@ -478,6 +624,7 @@ export function buildBubblesModel(input: IBubblesModelInput): IBubbleNode[] {
             items,
             mock: useMock,
             accentIndex: accent++,
+            hue: widgetHue("bookmarks", accent * 17),
           }),
         );
       }
@@ -500,6 +647,8 @@ export function buildBubblesModel(input: IBubblesModelInput): IBubbleNode[] {
             items,
             mock: useMock,
             accentIndex: accent++,
+            hue: widgetHue("topSites", accent * 17),
+            topSites: true,
           }),
         );
       }
@@ -570,8 +719,8 @@ export function buildBubblesModel(input: IBubblesModelInput): IBubbleNode[] {
     }
     if (key === "tabGuilt") {
       const n = input.tabCount;
-      roots.push(
-        buildSimpleWidgetBubble({
+      roots.push({
+        ...buildSimpleWidgetBubble({
           key,
           accentIndex: accent++,
           surfacePrimary: n == null ? "?" : String(n),
@@ -588,7 +737,9 @@ export function buildBubblesModel(input: IBubblesModelInput): IBubbleNode[] {
             },
           ],
         }),
-      );
+        opens: n ?? 1,
+        glance: n == null ? "Tabs" : `${n} open`,
+      });
       continue;
     }
     if (key === "humorBanner") {
@@ -677,8 +828,11 @@ export function buildBubblesModel(input: IBubblesModelInput): IBubbleNode[] {
   }
 
   const pinnedIds = input.bubblePinnedIds ?? [];
-  const withPins = applyPinBoosts(roots, pinnedIds);
-  return boostTree(withPins, query);
+  const sortMode = input.bubbleSortMode ?? "balanced";
+  const withRanks = applyManualRanks(roots, input.bubbleManualRanks);
+  const withPins = applyPinBoosts(withRanks, pinnedIds);
+  // scoreBubbleTree applies search boosts; skip legacy boostTree to avoid double-scaling.
+  return scoreBubbleTree(withPins, sortMode, pinnedIds, query);
 }
 
 function applyPinBoosts(nodes: IBubbleNode[], pinnedIds: readonly string[]): IBubbleNode[] {

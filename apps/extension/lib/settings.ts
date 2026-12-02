@@ -24,7 +24,12 @@ import {
   type TUiShape,
 } from "./theme";
 import { coerceBubblePinnedIds } from "./bubbles/bubbles-pins";
+import {
+  coerceBubbleManualRanks,
+  coerceBubbleSortMode,
+} from "./bubbles/bubbles-preferences";
 import { coerceNewTabLayout, type TNewTabLayout } from "./bubbles/new-tab-layout";
+import type { TBubbleSortMode } from "./bubbles/bubbles-types";
 import { coercePeapixBingCountry, type TPeapixBingCountry } from "./bing-wallpaper-country";
 import { coerceClockHourFormat, type TClockHourFormat } from "./clock-hour-format";
 import { coerceSearchEngine, DEFAULT_SEARCH_ENGINE } from "./search-engine-options";
@@ -662,6 +667,8 @@ export interface ISettings {
    * Synced with other appearance prefs.
    */
   bubblePinnedIds: string[];
+  /** Bubbles sort preset (synced with other appearance prefs). */
+  bubbleSortMode: TBubbleSortMode;
   humorEnabled: boolean;
   humorIntensity: THumorIntensity;
   /** Specialty built-in voice, or default mix controlled by `humorBuiltinPackIds`. */
@@ -831,6 +838,8 @@ export interface ISettings {
   bookmarksStripHidden: TBookmarksStripItem[];
   /** Custom top-to-bottom order for bookmarks in the HUD strip (extension-only; local). */
   bookmarksStripOrder: string[];
+  /** Per-bubble manual rank overrides (0–1); stored locally only. */
+  bubbleManualRanks: Record<string, number>;
 }
 
 const SYNC_KEY = "tabocalypseSync";
@@ -1046,6 +1055,7 @@ export interface ISyncSlice {
   uiShape: TUiShape;
   newTabLayout: TNewTabLayout;
   bubblePinnedIds: string[];
+  bubbleSortMode: TBubbleSortMode;
   humorEnabled: boolean;
   humorIntensity: THumorIntensity;
   humorBuiltinVoice: THumorBuiltinVoice;
@@ -1147,6 +1157,8 @@ export interface ILocalSlice {
   /** @deprecated Migrated to {@link bookmarksStripHidden} on load. */
   bookmarksStripHiddenIds?: string[];
   bookmarksStripOrder?: string[];
+  /** Per-bubble manual rank overrides (0–1); local-only. */
+  bubbleManualRanks?: Record<string, number>;
   /** @deprecated Migrated to {@link notePanelsByDisplay} on load. */
   notePanelPositionsByDisplay?: unknown;
 }
@@ -1420,6 +1432,7 @@ export function defaultSettings(): ISettings {
     uiShape: "sharp",
     newTabLayout: "hud",
     bubblePinnedIds: [],
+    bubbleSortMode: "balanced",
     humorEnabled: true,
     humorIntensity: "spicy",
     humorBuiltinVoice: "gen_z",
@@ -1513,6 +1526,7 @@ export function defaultSettings(): ISettings {
     experimentalFeatures: { ...DEFAULT_EXPERIMENTAL_FEATURES },
     bookmarksStripHidden: [],
     bookmarksStripOrder: [],
+    bubbleManualRanks: {},
   };
 }
 
@@ -1528,6 +1542,7 @@ function toSync(s: ISettings, prefsSavedAt = Date.now()): ISyncSlice {
     uiShape: s.uiShape,
     newTabLayout: s.newTabLayout,
     bubblePinnedIds: s.bubblePinnedIds,
+    bubbleSortMode: s.bubbleSortMode,
     humorEnabled: s.humorEnabled,
     humorIntensity: s.humorIntensity,
     humorBuiltinVoice: s.humorBuiltinVoice,
@@ -1625,6 +1640,7 @@ function toLocal(s: ISettings): ILocalSlice {
     weatherMapViewByDisplay: s.weatherMapViewByDisplay,
     bookmarksStripHidden: s.bookmarksStripHidden,
     bookmarksStripOrder: s.bookmarksStripOrder,
+    bubbleManualRanks: s.bubbleManualRanks,
   };
 }
 
@@ -1758,6 +1774,7 @@ function mergeSettings(
     uiShape: coerceUiShape(sync?.uiShape, d.uiShape),
     newTabLayout: coerceNewTabLayout(sync?.newTabLayout, d.newTabLayout),
     bubblePinnedIds: coerceBubblePinnedIds(sync?.bubblePinnedIds, d.bubblePinnedIds),
+    bubbleSortMode: coerceBubbleSortMode(sync?.bubbleSortMode, d.bubbleSortMode),
     humorEnabled: sync?.humorEnabled ?? d.humorEnabled,
     humorIntensity: sync?.humorIntensity ?? d.humorIntensity,
     humorBuiltinVoice:
@@ -1962,6 +1979,7 @@ function mergeSettings(
       local?.bookmarksStripHiddenIds,
     ),
     bookmarksStripOrder: coerceBookmarksStripIdList(local?.bookmarksStripOrder),
+    bubbleManualRanks: coerceBubbleManualRanks(local?.bubbleManualRanks, d.bubbleManualRanks),
     notePanelsByDisplay: (() => {
       const validNoteIds = new Set(mergedNotes.map((n) => n.id));
       const direct = coerceNotePanelsByDisplay(local?.notePanelsByDisplay, validNoteIds);

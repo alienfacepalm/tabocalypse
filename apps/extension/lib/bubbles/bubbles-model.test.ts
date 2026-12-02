@@ -74,22 +74,34 @@ describe("bubbles-model", () => {
               feelsLikeLow: null,
             },
           ],
+          hourly: [
+            { time: "2026-03-02T12:00", temperature: 18, code: 2, summary: "Partly cloudy" },
+            { time: "2026-03-02T13:00", temperature: 19, code: 2, summary: "Partly cloudy" },
+          ],
         },
         temperatureUnit: "celsius",
         locale: "en-US",
       },
       nowMs: 200,
     });
-    expect(roots[0]?.id).toBe("widget:weather");
+    expect(roots[0]?.id).toBe("group:weather");
+    expect(roots[0]?.hero).toBe(true);
+    expect(roots[0]?.hue).toBe(200);
+    expect(roots[0]?.glance).toBe("Partly cloudy");
     expect(roots[0]?.surface?.type).toBe("weather");
     if (roots[0]?.surface?.type === "weather") {
       expect(roots[0].surface.temperatureLabel).toContain("18");
       expect(roots[0].surface.code).toBe(2);
     }
-    expect(roots[0]?.records?.some((r) => r.id.startsWith("weather:day:"))).toBe(true);
-    expect(roots[0]?.priority).toBeGreaterThan(
-      roots.find((r) => r.id === "group:todo")?.priority ?? 0,
-    );
+    const rightNow = roots[0]?.children?.find((c) => c.id === "weather:right-now");
+    expect(rightNow?.label).toBe("Right now");
+    expect(rightNow?.surface?.type).toBe("weather");
+    const tenDay = roots[0]?.children?.find((c) => c.id === "weather:ten-day");
+    expect(tenDay?.label).toBe("10 Day");
+    expect(tenDay?.records?.some((r) => r.id.startsWith("weather:day:"))).toBe(true);
+    const weatherPriority = roots.find((r) => r.id === "group:weather")?.priority ?? 0;
+    const todoPriority = roots.find((r) => r.id === "group:todo")?.priority ?? 0;
+    expect(weatherPriority).toBeGreaterThanOrEqual(todoPriority);
     const ids = roots.map((r) => r.id);
     expect(ids).toContain("group:todo");
     expect(ids).toContain("group:notes");
@@ -103,7 +115,14 @@ describe("bubbles-model", () => {
   });
 
   it("applies manual pin boost to a bubble id", () => {
-    const roots = buildBubblesModel({
+    const base = buildBubblesModel({
+      widgets: { ...DEFAULT_WIDGETS, weather: true, todo: true },
+      todos,
+      notes: [],
+      notePanels: [],
+      preferEmptyOverMock: true,
+    });
+    const pinnedRoots = buildBubblesModel({
       widgets: { ...DEFAULT_WIDGETS, weather: true, todo: true },
       todos,
       notes: [],
@@ -111,9 +130,10 @@ describe("bubbles-model", () => {
       bubblePinnedIds: ["group:todo"],
       preferEmptyOverMock: true,
     });
-    const todo = roots.find((r) => r.id === "group:todo");
+    const todo = pinnedRoots.find((r) => r.id === "group:todo");
+    const baseTodo = base.find((r) => r.id === "group:todo");
     expect(todo?.pinned).toBe(true);
-    expect(todo?.priority ?? 0).toBeGreaterThan(0.84);
+    expect(todo?.priority ?? 0).toBeGreaterThan(baseTodo?.priority ?? 0);
   });
 
   it("uses mock bookmarks when the strip is on but APIs are empty", () => {
@@ -149,5 +169,28 @@ describe("bubbles-model", () => {
     expect(ship).toBeTruthy();
     // Search "Ship" boosts the matching child even when the group label misses.
     expect(ship!.priority).toBeGreaterThan(0.7);
+  });
+
+  it("applies myRanking sort when manual ranks favor a smaller widget", () => {
+    const balanced = buildBubblesModel({
+      widgets: { ...DEFAULT_WIDGETS, weather: true, todo: true, clock: true },
+      todos,
+      notes: [],
+      notePanels: [],
+      bubbleSortMode: "balanced",
+      preferEmptyOverMock: true,
+    });
+    const ranked = buildBubblesModel({
+      widgets: { ...DEFAULT_WIDGETS, weather: true, todo: true, clock: true },
+      todos,
+      notes: [],
+      notePanels: [],
+      bubbleSortMode: "myRanking",
+      bubbleManualRanks: { "group:todo": 0.99, "group:weather": 0.05 },
+      preferEmptyOverMock: true,
+    });
+    const todoBalanced = balanced.find((r) => r.id === "group:todo")?.priority ?? 0;
+    const todoRanked = ranked.find((r) => r.id === "group:todo")?.priority ?? 0;
+    expect(todoRanked).toBeGreaterThan(todoBalanced);
   });
 });
