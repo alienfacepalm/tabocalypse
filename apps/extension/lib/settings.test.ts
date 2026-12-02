@@ -391,6 +391,7 @@ describe("defaultSettings", () => {
     expect(s.version).toBe(1);
     expect(s.preset).toBe("chaos");
     expect(s.themeMode).toBe("dark");
+    expect(s.newTabLayout).toBe("hud");
     expect(s.themePalette).toBe("glitch");
     expect(s.themeAccentsMatchWallpaper).toBe(true);
     expect(s.widgets.search).toBe(true);

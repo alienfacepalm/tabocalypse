@@ -11,6 +11,7 @@ Start here for **development**, **local testing** (including non-developers), an
 | [Future enhancements roadmap](PLAN/ROADMAP.md)                    | Candidate backlog before Projocalypse board sync                        |
 | [Monetization plan](PLAN/MONETIZATION.md)                         | Revenue spectrum, approved package, pricing, signed-JSON entitlements   |
 | [Theme suites and brand kits](PLAN/THEME-SUITES.md)               | Sellable theme suites, company branding, theme pack schema, designer    |
+| [Bubbles layout prototype](PLAN/BUBBLES.md)                       | Physics new-tab layout, priority sorting, settings plug-in              |
 | [Marketing plan](PLAN/MARKETING.md)                               | Positioning, audiences, channels, launch playbook, asset kit            |
 | [Projocalypse PM board](PLAN/PROJOCALYPSE.md)                     | Submodule setup, `pnpm pm:board`, plan ↔ board sync                     |
 | [Architecture overview](ARCHITECTURE.md)                          | Map of packages, extension surfaces, and `lib/` subsystems              |

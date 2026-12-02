@@ -23,6 +23,7 @@ import {
   type TThemePalette,
   type TUiShape,
 } from "./theme";
+import { coerceNewTabLayout, type TNewTabLayout } from "./bubbles/new-tab-layout";
 import { coercePeapixBingCountry, type TPeapixBingCountry } from "./bing-wallpaper-country";
 import { coerceClockHourFormat, type TClockHourFormat } from "./clock-hour-format";
 import { coerceSearchEngine, DEFAULT_SEARCH_ENGINE } from "./search-engine-options";
@@ -85,6 +86,12 @@ export { coerceCryptoChartDays };
 export type { IHudPanelPosition, THudPanelId, THudPanelPositionsByDisplay } from "./hud-layout";
 
 export type { TThemeMode, TThemePalette, TUiShape } from "./theme";
+export {
+  coerceNewTabLayout,
+  NEW_TAB_LAYOUT_LABELS,
+  NEW_TAB_LAYOUTS,
+  type TNewTabLayout,
+} from "./bubbles/new-tab-layout";
 export { coerceClockHourFormat, type TClockHourFormat } from "./clock-hour-format";
 export type { TWeatherPanelView } from "./weather/weather-panel-view";
 export type { TWeatherTenDayLayout } from "./weather/weather-ten-day-layout";
@@ -644,6 +651,11 @@ export interface ISettings {
   themeAccentsMatchWallpaper: boolean;
   /** Button and input corner style (sharp brutalist default). */
   uiShape: TUiShape;
+  /**
+   * New-tab surface layout. `hud` is the classic panel canvas; `bubbles` is the
+   * experimental physics layout (Settings › Appearance).
+   */
+  newTabLayout: TNewTabLayout;
   humorEnabled: boolean;
   humorIntensity: THumorIntensity;
   /** Specialty built-in voice, or default mix controlled by `humorBuiltinPackIds`. */
@@ -1026,6 +1038,7 @@ export interface ISyncSlice {
   themeAccentsMatchWallpaper: boolean;
   /** Button and input corner style (sharp brutalist default). */
   uiShape: TUiShape;
+  newTabLayout: TNewTabLayout;
   humorEnabled: boolean;
   humorIntensity: THumorIntensity;
   humorBuiltinVoice: THumorBuiltinVoice;
@@ -1398,6 +1411,7 @@ export function defaultSettings(): ISettings {
     themeCustomAccent2: DEFAULT_THEME_CUSTOM_ACCENT2,
     themeAccentsMatchWallpaper: true,
     uiShape: "sharp",
+    newTabLayout: "hud",
     humorEnabled: true,
     humorIntensity: "spicy",
     humorBuiltinVoice: "gen_z",
@@ -1504,6 +1518,7 @@ function toSync(s: ISettings, prefsSavedAt = Date.now()): ISyncSlice {
     themeCustomAccent2: s.themeCustomAccent2,
     themeAccentsMatchWallpaper: s.themeAccentsMatchWallpaper,
     uiShape: s.uiShape,
+    newTabLayout: s.newTabLayout,
     humorEnabled: s.humorEnabled,
     humorIntensity: s.humorIntensity,
     humorBuiltinVoice: s.humorBuiltinVoice,
@@ -1732,6 +1747,7 @@ function mergeSettings(
         ? sync.themeAccentsMatchWallpaper
         : d.themeAccentsMatchWallpaper,
     uiShape: coerceUiShape(sync?.uiShape, d.uiShape),
+    newTabLayout: coerceNewTabLayout(sync?.newTabLayout, d.newTabLayout),
     humorEnabled: sync?.humorEnabled ?? d.humorEnabled,
     humorIntensity: sync?.humorIntensity ?? d.humorIntensity,
     humorBuiltinVoice:
