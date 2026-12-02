@@ -80,7 +80,8 @@ Index by audience: [doc/README.md](doc/README.md).
 - [doc/PLAN/ROADMAP.md](doc/PLAN/ROADMAP.md) — future enhancements (candidate backlog)
 - [doc/PLAN/MONETIZATION.md](doc/PLAN/MONETIZATION.md) — monetization spectrum, approved package, pricing, signed-JSON design
 - [doc/PLAN/THEME-SUITES.md](doc/PLAN/THEME-SUITES.md) — sellable theme suites, brand kits for companies, theme pack schema and designer
-- [doc/PLAN/BUBBLES.md](doc/PLAN/BUBBLES.md) — Bubbles new-tab layout prototype (physics + priority sorting)
+- [doc/PLAN/BUBBLES.md](doc/PLAN/BUBBLES.md) — Bubbles new-tab layout (WebGL soap orbs, priority slots, pin boost)
+- [doc/PLAN/BUBBLES-CRITIQUE.md](doc/PLAN/BUBBLES-CRITIQUE.md) — Why Bubbles v1 was redesigned
 - [doc/PLAN/MARKETING.md](doc/PLAN/MARKETING.md) — positioning, audiences, launch playbook, assets (screenshots via `pnpm screenshots:docs`)
 - [doc/PLAN/PROJOCALYPSE.md](doc/PLAN/PROJOCALYPSE.md) — Projocalypse PM submodule and `pnpm pm:board`
 - [doc/STORE-LISTING.md](doc/STORE-LISTING.md) — listing checklist

@@ -23,6 +23,7 @@ import {
   type TThemePalette,
   type TUiShape,
 } from "./theme";
+import { coerceBubblePinnedIds } from "./bubbles/bubbles-pins";
 import { coerceNewTabLayout, type TNewTabLayout } from "./bubbles/new-tab-layout";
 import { coercePeapixBingCountry, type TPeapixBingCountry } from "./bing-wallpaper-country";
 import { coerceClockHourFormat, type TClockHourFormat } from "./clock-hour-format";
@@ -656,6 +657,11 @@ export interface ISettings {
    * experimental physics layout (Settings › Appearance).
    */
   newTabLayout: TNewTabLayout;
+  /**
+   * Bubble ids the user pinned in the Bubbles layout (manual priority boost).
+   * Synced with other appearance prefs.
+   */
+  bubblePinnedIds: string[];
   humorEnabled: boolean;
   humorIntensity: THumorIntensity;
   /** Specialty built-in voice, or default mix controlled by `humorBuiltinPackIds`. */
@@ -1039,6 +1045,7 @@ export interface ISyncSlice {
   /** Button and input corner style (sharp brutalist default). */
   uiShape: TUiShape;
   newTabLayout: TNewTabLayout;
+  bubblePinnedIds: string[];
   humorEnabled: boolean;
   humorIntensity: THumorIntensity;
   humorBuiltinVoice: THumorBuiltinVoice;
@@ -1412,6 +1419,7 @@ export function defaultSettings(): ISettings {
     themeAccentsMatchWallpaper: true,
     uiShape: "sharp",
     newTabLayout: "hud",
+    bubblePinnedIds: [],
     humorEnabled: true,
     humorIntensity: "spicy",
     humorBuiltinVoice: "gen_z",
@@ -1519,6 +1527,7 @@ function toSync(s: ISettings, prefsSavedAt = Date.now()): ISyncSlice {
     themeAccentsMatchWallpaper: s.themeAccentsMatchWallpaper,
     uiShape: s.uiShape,
     newTabLayout: s.newTabLayout,
+    bubblePinnedIds: s.bubblePinnedIds,
     humorEnabled: s.humorEnabled,
     humorIntensity: s.humorIntensity,
     humorBuiltinVoice: s.humorBuiltinVoice,
@@ -1748,6 +1757,7 @@ function mergeSettings(
         : d.themeAccentsMatchWallpaper,
     uiShape: coerceUiShape(sync?.uiShape, d.uiShape),
     newTabLayout: coerceNewTabLayout(sync?.newTabLayout, d.newTabLayout),
+    bubblePinnedIds: coerceBubblePinnedIds(sync?.bubblePinnedIds, d.bubblePinnedIds),
     humorEnabled: sync?.humorEnabled ?? d.humorEnabled,
     humorIntensity: sync?.humorIntensity ?? d.humorIntensity,
     humorBuiltinVoice:

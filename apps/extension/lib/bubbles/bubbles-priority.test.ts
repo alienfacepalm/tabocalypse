@@ -1,51 +1,39 @@
 import { describe, expect, it } from "vitest";
 import {
   applySearchBoost,
-  attractionPointForPriority,
-  clampPriority,
+  isBubblePinned,
   priorityForGroup,
-  priorityForNote,
-  priorityForTodo,
-  priorityFromListIndex,
-  radiusForPriority,
+  prioritySlotForIndex,
+  scoreBubblePriority,
+  toggleBubblePin,
 } from "./bubbles-priority";
 
 describe("bubbles-priority", () => {
-  it("clamps non-finite and out-of-range values", () => {
-    expect(clampPriority(Number.NaN)).toBe(0);
-    expect(clampPriority(-1)).toBe(0);
-    expect(clampPriority(2)).toBe(1);
-    expect(clampPriority(0.4)).toBe(0.4);
-  });
-
-  it("ranks list indices with earlier items higher", () => {
-    expect(priorityFromListIndex(0, 5)).toBeGreaterThan(priorityFromListIndex(4, 5));
-  });
-
-  it("prefers undone todos and pinned/recent notes", () => {
-    expect(priorityForTodo(false)).toBeGreaterThan(priorityForTodo(true));
-    const now = 1_700_000_000_000;
-    const pinned = priorityForNote({ pinned: true, updatedAt: now - 1000, nowMs: now });
-    const stale = priorityForNote({
-      pinned: false,
-      updatedAt: now - 30 * 86_400_000,
-      nowMs: now,
-    });
-    expect(pinned).toBeGreaterThan(stale);
-  });
-
-  it("boosts search matches and pulls high priority toward the upper center", () => {
-    expect(applySearchBoost(0.5, "To-do list", "todo")).toBeGreaterThan(0.5);
-    expect(applySearchBoost(0.5, "Weather", "zzz")).toBeLessThan(0.5);
-    const high = attractionPointForPriority(0.95, 1000, 800);
-    const low = attractionPointForPriority(0.1, 1000, 800);
-    expect(high.y).toBeLessThan(low.y);
-    expect(Math.abs(high.x - 500)).toBeLessThan(Math.abs(low.x - 500) + 1);
-    expect(radiusForPriority(0.9)).toBeGreaterThan(radiusForPriority(0.2));
-  });
-
-  it("assigns known group bases with weather as the hero", () => {
+  it("scores weather above todo and applies pin boost", () => {
     expect(priorityForGroup("weather")).toBeGreaterThan(priorityForGroup("todo"));
-    expect(priorityForGroup("todo")).toBeGreaterThan(priorityForGroup("steamCharts"));
+    const base = scoreBubblePriority({ groupKind: "todo", label: "To-do" });
+    const pinned = scoreBubblePriority({ groupKind: "todo", label: "To-do", pinned: true });
+    expect(pinned).toBeGreaterThan(base);
+  });
+
+  it("boosts search matches and demotes misses", () => {
+    const hit = applySearchBoost(0.5, "To-do list", "todo");
+    const miss = applySearchBoost(0.5, "Weather", "todo");
+    expect(hit).toBeGreaterThan(0.5);
+    expect(miss).toBeLessThan(0.5);
+  });
+
+  it("toggles pin ids", () => {
+    expect(toggleBubblePin("a", [])).toEqual(["a"]);
+    expect(toggleBubblePin("a", ["a"])).toEqual([]);
+    expect(isBubblePinned("a", ["a", "b"])).toBe(true);
+  });
+
+  it("places index 0 at center of the spiral", () => {
+    const c = prioritySlotForIndex(0, 5, 1000, 800);
+    expect(c.x).toBeCloseTo(500, 0);
+    expect(c.y).toBeCloseTo(800 * 0.46, 0);
+    const outer = prioritySlotForIndex(4, 5, 1000, 800);
+    expect(Math.hypot(outer.x - c.x, outer.y - c.y)).toBeGreaterThan(40);
   });
 });

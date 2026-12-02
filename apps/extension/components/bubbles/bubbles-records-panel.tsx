@@ -1,4 +1,4 @@
-import { CheckSquare, ExternalLink, NotebookPen, Square, X } from "lucide-react";
+import { CheckSquare, ExternalLink, NotebookPen, Pin, Square, X } from "lucide-react";
 import React, { useEffect, useState } from "react";
 import type { IBubbleRecord, IBubbleRecordsPanelState } from "../../lib/bubbles/bubbles-types";
 import { WeatherConditionIcon } from "../../lib/weather/weather-condition-icon";
@@ -7,6 +7,7 @@ import { HudTip } from "../hud-tip";
 export interface IBubblesRecordsPanelProps {
   panel: IBubbleRecordsPanelState;
   onClose: () => void;
+  onTogglePin?: (nodeId: string) => void;
 }
 
 function RecordIcon({ record }: { record: IBubbleRecord }) {
@@ -39,9 +40,9 @@ function RecordIcon({ record }: { record: IBubbleRecord }) {
 
 /**
  * Frosted-glass records sheet that morphs from a leaf orb.
- * All styling is Tailwind utilities (backdrop-blur for frost — no custom CSS file).
+ * All DOM styling is Tailwind (`backdrop-blur` frost).
  */
-export function BubblesRecordsPanel({ panel, onClose }: IBubblesRecordsPanelProps) {
+export function BubblesRecordsPanel({ panel, onClose, onTogglePin }: IBubblesRecordsPanelProps) {
   const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
@@ -62,8 +63,8 @@ export function BubblesRecordsPanel({ panel, onClose }: IBubblesRecordsPanelProp
     ? {
         left: "50%",
         top: "50%",
-        width: "min(420px, calc(100% - 2rem))",
-        height: "min(520px, calc(100% - 6rem))",
+        width: "min(440px, calc(100% - 2rem))",
+        height: "min(540px, calc(100% - 6rem))",
         transform: "translate(-50%, -50%)",
         borderRadius: "0px",
       }
@@ -87,7 +88,7 @@ export function BubblesRecordsPanel({ panel, onClose }: IBubblesRecordsPanelProp
       <button
         type="button"
         className={[
-          "absolute inset-0 border-0 bg-black/45 transition-opacity duration-300",
+          "absolute inset-0 border-0 bg-black/50 transition-opacity duration-300",
           expanded ? "opacity-100" : "opacity-0",
         ].join(" ")}
         aria-label="Close records panel"
@@ -95,17 +96,17 @@ export function BubblesRecordsPanel({ panel, onClose }: IBubblesRecordsPanelProp
       />
       <div
         className={[
-          "absolute flex flex-col overflow-hidden border-2 border-accent",
-          "bg-[linear-gradient(168deg,rgb(255_255_255/0.14)_0%,rgb(255_255_255/0.04)_40%,rgb(0_0_0/0.35)_100%),rgb(5_5_5/0.55)]",
-          "shadow-[0_28px_48px_-12px_rgb(0_0_0/0.75),inset_0_1px_0_rgb(255_255_255/0.22)]",
-          "backdrop-blur-xl backdrop-saturate-150",
+          "absolute flex flex-col overflow-hidden border-2 border-accent/90",
+          "bg-[linear-gradient(168deg,rgb(255_255_255/0.16)_0%,rgb(255_255_255/0.05)_38%,rgb(0_0_0/0.42)_100%),rgb(6_8_12/0.62)]",
+          "shadow-[0_32px_56px_-14px_rgb(0_0_0/0.8),inset_0_1px_0_rgb(255_255_255/0.28)]",
+          "backdrop-blur-2xl backdrop-saturate-150",
           "transition-[left,top,width,height,transform,border-radius] duration-500 ease-[cubic-bezier(0.22,1,0.36,1)]",
         ].join(" ")}
         style={shellStyle}
       >
         <header
           className={[
-            "flex items-center justify-between gap-2 border-b-2 border-accent/70 px-4 py-3",
+            "flex items-center justify-between gap-2 border-b border-accent/50 px-4 py-3",
             "transition-opacity duration-300",
             expanded ? "opacity-100" : "opacity-0",
           ].join(" ")}
@@ -116,16 +117,31 @@ export function BubblesRecordsPanel({ panel, onClose }: IBubblesRecordsPanelProp
             </p>
             <h2 className="m-0 truncate font-display text-lg font-bold text-text">{panel.label}</h2>
           </div>
-          <HudTip tip="Collapse back into the bubble">
-            <button
-              type="button"
-              className="btn ghost icon-only sm"
-              aria-label="Close records and return to bubble"
-              onClick={onClose}
-            >
-              <X size={18} strokeWidth={2} aria-hidden />
-            </button>
-          </HudTip>
+          <div className="flex shrink-0 items-center gap-1">
+            {onTogglePin ? (
+              <HudTip tip={panel.pinned ? "Unpin — lower priority" : "Pin — boost priority"}>
+                <button
+                  type="button"
+                  className={panel.pinned ? "btn primary icon-only sm" : "btn ghost icon-only sm"}
+                  aria-label={panel.pinned ? "Unpin this bubble" : "Pin this bubble"}
+                  aria-pressed={panel.pinned}
+                  onClick={() => onTogglePin(panel.nodeId)}
+                >
+                  <Pin size={18} strokeWidth={2} aria-hidden />
+                </button>
+              </HudTip>
+            ) : null}
+            <HudTip tip="Collapse back into the bubble">
+              <button
+                type="button"
+                className="btn ghost icon-only sm"
+                aria-label="Close records and return to bubble"
+                onClick={onClose}
+              >
+                <X size={18} strokeWidth={2} aria-hidden />
+              </button>
+            </HudTip>
+          </div>
         </header>
 
         <ul
@@ -142,7 +158,7 @@ export function BubblesRecordsPanel({ panel, onClose }: IBubblesRecordsPanelProp
           ) : (
             panel.records.map((record) => {
               const rowClass =
-                "flex w-full items-start gap-3 border border-border bg-surface/50 px-3 py-2.5 text-left transition-colors duration-100 hover:border-accent hover:bg-surface2/70 active:bg-surface2";
+                "flex w-full items-start gap-3 border border-border/80 bg-surface/40 px-3 py-2.5 text-left transition-colors duration-100 hover:border-accent hover:bg-surface2/70 active:bg-surface2";
               const inner = (
                 <>
                   <RecordIcon record={record} />
@@ -178,8 +194,7 @@ export function BubblesRecordsPanel({ panel, onClose }: IBubblesRecordsPanelProp
                       className={rowClass}
                       href={record.url}
                       target="_blank"
-                      rel="noreferrer"
-                      aria-label={`Open ${record.title}`}
+                      rel="noreferrer noopener"
                     >
                       {inner}
                     </a>

@@ -1302,6 +1302,13 @@ function App({ initialSettings }: { initialSettings: ISettings }): React.JSX.Ele
     ],
   );
 
+  const onBubblePinnedIdsChange = useCallback(
+    (ids: string[]) => {
+      void persist((cur) => ({ ...cur, bubblePinnedIds: ids }));
+    },
+    [persist],
+  );
+
   const applySearchFocusOnNewTabIfNeeded = useCallback(() => {
     if (searchFocusAppliedRef.current) return;
     if (!settings.searchFocusOnNewTab) return;
@@ -5067,6 +5074,8 @@ function App({ initialSettings }: { initialSettings: ISettings }): React.JSX.Ele
             {s.newTabLayout === "bubbles" ? (
               <BubblesCanvas
                 modelInput={bubblesModelInput}
+                bubblePinnedIds={s.bubblePinnedIds}
+                onBubblePinnedIdsChange={onBubblePinnedIdsChange}
                 permissionsEpoch={permissionsEpoch}
                 lat={hudGeo.lat}
                 lon={hudGeo.lon}

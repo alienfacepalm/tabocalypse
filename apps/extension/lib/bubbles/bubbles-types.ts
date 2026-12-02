@@ -1,4 +1,4 @@
-/** Bubbles layout prototype — declarative bubble tree and runtime body state. */
+/** Bubbles layout — declarative bubble tree and runtime body state. */
 
 export type TBubbleKind = "group" | "link" | "todo" | "note" | "widget" | "mock";
 
@@ -46,7 +46,7 @@ export interface IBubbleNode {
   id: string;
   label: string;
   kind: TBubbleKind;
-  /** 0–1 importance before search boosts; higher → larger + pulled toward focus. */
+  /** 0–1 importance before search boosts; higher → larger + closer to center. */
   priority: number;
   action: TBubbleAction;
   children?: IBubbleNode[];
@@ -56,6 +56,8 @@ export interface IBubbleNode {
   records?: IBubbleRecord[];
   /** Optional on-orb glanceable content. */
   surface?: TBubbleSurface;
+  /** Manual pin from settings (`bubblePinnedIds`). */
+  pinned?: boolean;
 }
 
 /** Physics body synced to a visible bubble. */
@@ -70,20 +72,33 @@ export interface IBubbleBody {
   expandable: boolean;
   records: IBubbleRecord[];
   surface?: TBubbleSurface;
+  pinned: boolean;
   x: number;
   y: number;
   vx: number;
   vy: number;
   radius: number;
   targetRadius: number;
-  attractX: number;
-  attractY: number;
+  /** Priority slot home (center = highest priority). */
+  slotX: number;
+  slotY: number;
+  /** Resting — skip heavy forces until disturbed. */
+  asleep: boolean;
+  /** Search match highlight. */
+  matched: boolean;
+  /** Non-match dim for search. */
+  dimmed: boolean;
+  /** Collision wobble amplitude for the GL shader (decays). */
+  wobble: number;
 }
 
 export interface IBubblePhysicsWorld {
   width: number;
   height: number;
   bodies: IBubbleBody[];
+  /** Accumulator for fixed timestep (seconds). */
+  accumulatorSec: number;
+  reducedMotion: boolean;
 }
 
 /** Origin rect for the orb → panel morph animation (canvas-local px). */
@@ -101,6 +116,7 @@ export interface IBubbleRecordsPanelState {
   accentIndex: number;
   records: IBubbleRecord[];
   origin: IBubbleMorphOrigin;
+  pinned: boolean;
 }
 
 export type TNewTabLayout = "hud" | "bubbles";
@@ -111,3 +127,7 @@ export const NEW_TAB_LAYOUT_LABELS: Record<TNewTabLayout, string> = {
   hud: "Classic HUD",
   bubbles: "Bubbles (prototype)",
 };
+
+/** Fixed physics step (seconds). */
+export const BUBBLE_PHYSICS_DT_SEC = 1 / 60;
+export const BUBBLE_PHYSICS_MAX_SUBSTEPS = 5;

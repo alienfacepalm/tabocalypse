@@ -1,15 +1,38 @@
 /**
  * Priority / importance scoring for Bubbles.
  *
- * Prototype signals (no dedicated user ranking store yet):
- * - Group base weights (widget category importance)
- * - Todo: undone > done
- * - Note: pinned panel + recency
- * - Bookmark / top-site list index (earlier = higher)
- * - Search query match boost
+ * ## Scoring function (documented)
+ *
+ * Final priority ∈ [0, 1]:
+ *
+ * ```
+ * score = clamp(
+ *   base(groupKind)
+ *   + pinBoost          // +0.18 if id ∈ bubblePinnedIds
+ *   + itemSignal        // todo/note/list overrides when scoring leaves
+ * )
+ * score = applySearchBoost(score, label, query)
+ * ```
+ *
+ * ### Base group weights (`priorityForGroup`)
+ * Weather is the hero (~0.96). Then To-do, Notes, Clock, Bookmarks, Top sites,
+ * Markets/Crypto, News, Steam, Search, … descending.
+ *
+ * ### Item signals
+ * - Todo: undone 0.78 / done 0.28
+ * - Note: freshness over 14d + pinned sticky ≥ 0.88
+ * - List index: earlier bookmarks/top sites → higher
+ *
+ * ### Manual pin
+ * User-pinned bubble ids get `PIN_BOOST` so they claim inner spiral slots.
+ *
+ * ### Layout
+ * Sorted by score desc → spiral **slots** around canvas center (index 0 = center).
+ * Size scales with score via `radiusForPriority`.
  */
 
-const SEARCH_BOOST = 0.35;
+export const PIN_BOOST = 0.18;
+const SEARCH_BOOST = 0.32;
 
 export function clampPriority(value: number): number {
   if (!Number.isFinite(value)) return 0;
@@ -43,7 +66,6 @@ export function priorityForNote(input: {
 export function priorityForGroup(kind: string): number {
   switch (kind) {
     case "weather":
-      // Owner: weather is a big one — largest / most central by default.
       return 0.96;
     case "todo":
       return 0.84;
@@ -63,6 +85,8 @@ export function priorityForGroup(kind: string): number {
       return 0.54;
     case "search":
       return 0.5;
+    case "pluginDeck":
+      return 0.48;
     case "humorBanner":
       return 0.46;
     case "tabGuilt":
@@ -71,11 +95,38 @@ export function priorityForGroup(kind: string): number {
       return 0.42;
     case "speedTest":
       return 0.4;
-    case "pluginDeck":
-      return 0.48;
     default:
       return 0.45;
   }
+}
+
+export function isBubblePinned(id: string, pinnedIds: readonly string[] | undefined): boolean {
+  if (!pinnedIds || pinnedIds.length === 0) return false;
+  return pinnedIds.includes(id);
+}
+
+export function toggleBubblePin(id: string, pinnedIds: readonly string[]): string[] {
+  if (pinnedIds.includes(id)) return pinnedIds.filter((x) => x !== id);
+  return [...pinnedIds, id];
+}
+
+/**
+ * Compose the final score for a bubble node.
+ * Pass `itemPriority` when the leaf already has a domain signal (todo/note/list).
+ */
+export function scoreBubblePriority(input: {
+  groupKind: string;
+  itemPriority?: number;
+  pinned?: boolean;
+  label: string;
+  searchQuery?: string;
+}): number {
+  const base =
+    input.itemPriority != null
+      ? clampPriority(input.itemPriority)
+      : priorityForGroup(input.groupKind);
+  const withPin = clampPriority(base + (input.pinned ? PIN_BOOST : 0));
+  return applySearchBoost(withPin, input.label, input.searchQuery ?? "");
 }
 
 function normalizeSearchText(value: string): string {
@@ -87,39 +138,61 @@ function normalizeSearchText(value: string): string {
     .trim();
 }
 
+export function labelMatchesSearch(label: string, query: string): boolean {
+  const q = normalizeSearchText(query);
+  if (!q) return false;
+  const hay = normalizeSearchText(label);
+  return hay.includes(q) || hay.replace(/\s+/g, "").includes(q.replace(/\s+/g, ""));
+}
+
 export function applySearchBoost(priority: number, label: string, query: string): number {
   const q = normalizeSearchText(query);
   if (!q) return clampPriority(priority);
-  const hay = normalizeSearchText(label);
-  // Compact form so "todo" matches "To-do".
-  if (hay.includes(q) || hay.replace(/\s+/g, "").includes(q.replace(/\s+/g, ""))) {
+  if (labelMatchesSearch(label, query)) {
     return clampPriority(priority + SEARCH_BOOST);
   }
-  return clampPriority(priority * 0.55);
+  return clampPriority(priority * 0.5);
 }
 
 /**
- * Map priority to a soft attraction point inside the world.
- * Higher priority → nearer the horizontal center and upper third.
+ * Spiral priority slots: index 0 at center, then golden-angle spiral outward.
+ * Higher priority should use lower indices (caller sorts desc first).
  */
+export function prioritySlotForIndex(
+  index: number,
+  count: number,
+  width: number,
+  height: number,
+): { x: number; y: number } {
+  const cx = width * 0.5;
+  const cy = height * 0.46;
+  if (index <= 0 || count <= 1) {
+    return { x: cx, y: cy };
+  }
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const maxR = Math.min(width, height) * 0.36;
+  const t = index / Math.max(1, count - 1);
+  const radius = Math.sqrt(t) * maxR + 28;
+  const angle = index * golden;
+  const x = cx + Math.cos(angle) * radius;
+  const y = cy + Math.sin(angle) * radius * 0.82;
+  const margin = 48;
+  return {
+    x: Math.min(width - margin, Math.max(margin, x)),
+    y: Math.min(height - margin, Math.max(margin, y)),
+  };
+}
+
+/** @deprecated Use prioritySlotForIndex after sorting — kept for callers. */
 export function attractionPointForPriority(
   priority: number,
   width: number,
   height: number,
 ): { x: number; y: number } {
+  // Approximate single-point attractor for legacy tests: high priority → center.
   const p = clampPriority(priority);
-  const marginX = width * 0.12;
-  const centerX = width / 2;
-  // Low priority drifts toward the sides; high stays near center.
-  const sideSpread = (1 - p) * (width * 0.32);
-  const x = centerX + (p < 0.5 ? -sideSpread : sideSpread * 0.15);
-  const topY = height * 0.22;
-  const bottomY = height * 0.72;
-  const y = bottomY + (topY - bottomY) * p;
-  return {
-    x: Math.min(width - marginX, Math.max(marginX, x)),
-    y: Math.min(height * 0.85, Math.max(height * 0.12, y)),
-  };
+  const slotIndex = Math.round((1 - p) * 8);
+  return prioritySlotForIndex(slotIndex, 9, width, height);
 }
 
 /** Pixel radius from priority (and optional child-count bump for groups). */
@@ -127,8 +200,8 @@ export function radiusForPriority(
   priority: number,
   opts: { childCount?: number; minPx?: number; maxPx?: number } = {},
 ): number {
-  const minPx = opts.minPx ?? 36;
-  const maxPx = opts.maxPx ?? 96;
-  const childBump = Math.min(18, (opts.childCount ?? 0) * 2.5);
+  const minPx = opts.minPx ?? 40;
+  const maxPx = opts.maxPx ?? 108;
+  const childBump = Math.min(14, (opts.childCount ?? 0) * 2);
   return minPx + clampPriority(priority) * (maxPx - minPx) + childBump;
 }

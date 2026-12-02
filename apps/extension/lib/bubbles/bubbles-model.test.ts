@@ -102,6 +102,20 @@ describe("bubbles-model", () => {
     expect(ids).not.toContain("group:topsites");
   });
 
+  it("applies manual pin boost to a bubble id", () => {
+    const roots = buildBubblesModel({
+      widgets: { ...DEFAULT_WIDGETS, weather: true, todo: true },
+      todos,
+      notes: [],
+      notePanels: [],
+      bubblePinnedIds: ["group:todo"],
+      preferEmptyOverMock: true,
+    });
+    const todo = roots.find((r) => r.id === "group:todo");
+    expect(todo?.pinned).toBe(true);
+    expect(todo?.priority ?? 0).toBeGreaterThan(0.84);
+  });
+
   it("uses mock bookmarks when the strip is on but APIs are empty", () => {
     const roots = buildBubblesModel({
       widgets: { ...DEFAULT_WIDGETS, bookmarksStrip: true, topSites: true },
@@ -129,8 +143,11 @@ describe("bubbles-model", () => {
     expect(bookmarks?.label).not.toMatch(/demo/i);
     expect(bookmarks?.children?.[0]?.label).toBe("Real bookmark");
     const todo = roots.find((r) => r.id === "group:todo");
-    expect(todo?.priority).toBeGreaterThan(0.5);
+    expect(todo).toBeTruthy();
     const children = resolveBubblesAtPath(roots, ["group:todo"]);
-    expect(children.some((c) => c.label.includes("Ship"))).toBe(true);
+    const ship = children.find((c) => c.label.includes("Ship"));
+    expect(ship).toBeTruthy();
+    // Search "Ship" boosts the matching child even when the group label misses.
+    expect(ship!.priority).toBeGreaterThan(0.7);
   });
 });

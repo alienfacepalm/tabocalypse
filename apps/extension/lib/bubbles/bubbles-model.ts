@@ -18,6 +18,8 @@ import type { IWeatherForecast } from "../weather/fetch-weather";
 import type { TWeatherTemperatureUnit } from "../weather/weather-units";
 import {
   applySearchBoost,
+  isBubblePinned,
+  PIN_BOOST,
   priorityForGroup,
   priorityForNote,
   priorityForTodo,
@@ -49,6 +51,8 @@ export interface IBubblesModelInput {
   tabCount?: number | null;
   clockLabel?: string;
   weather?: IBubblesLiveWeather | null;
+  /** Manual pin ids from settings (`bubblePinnedIds`). */
+  bubblePinnedIds?: string[];
   /** When true, omit mock bookmark/top-site children even if APIs are empty. */
   preferEmptyOverMock?: boolean;
   searchQuery?: string;
@@ -129,6 +133,8 @@ function buildTodoBubble(todos: ITodoItem[], accentIndex: number): IBubbleNode {
     };
   });
   const openCount = todos.filter((t) => !t.done).length;
+  const nextOpen = todos.find((t) => !t.done);
+  const nextLabel = nextOpen?.text.trim().slice(0, 22) || null;
   return {
     id: "group:todo",
     label: WIDGET_LABELS.todo,
@@ -140,8 +146,8 @@ function buildTodoBubble(todos: ITodoItem[], accentIndex: number): IBubbleNode {
     records: children.flatMap((c) => c.records ?? []),
     surface: {
       type: "text",
-      primary: String(openCount),
-      secondary: openCount === 1 ? "open" : "open",
+      primary: nextLabel || String(openCount),
+      secondary: nextLabel ? `${openCount} open` : openCount === 1 ? "open" : "open",
     },
   };
 }
@@ -670,7 +676,28 @@ export function buildBubblesModel(input: IBubblesModelInput): IBubbleNode[] {
     });
   }
 
-  return boostTree(roots, query);
+  const pinnedIds = input.bubblePinnedIds ?? [];
+  const withPins = applyPinBoosts(roots, pinnedIds);
+  return boostTree(withPins, query);
+}
+
+function applyPinBoosts(nodes: IBubbleNode[], pinnedIds: readonly string[]): IBubbleNode[] {
+  if (pinnedIds.length === 0) {
+    return nodes.map((n) => ({
+      ...n,
+      pinned: false,
+      children: n.children ? applyPinBoosts(n.children, pinnedIds) : undefined,
+    }));
+  }
+  return nodes.map((node) => {
+    const pinned = isBubblePinned(node.id, pinnedIds);
+    return {
+      ...node,
+      pinned,
+      priority: pinned ? Math.min(1, node.priority + PIN_BOOST) : node.priority,
+      children: node.children ? applyPinBoosts(node.children, pinnedIds) : undefined,
+    };
+  });
 }
 
 /** Resolve the visible node list for a navigation path (root or expanded group). */
