@@ -81,6 +81,8 @@ import { PluginDeck } from "../../components/plugin-views";
 import { SettingsChangelogPanel } from "../../components/settings-changelog-panel";
 import { SettingsFeedbackForm } from "../../components/settings-feedback-form";
 import { WidgetsSettingsToggles } from "../../components/widgets-settings-toggles";
+import { BubblesCanvas } from "../../components/bubbles/bubbles-canvas";
+import type { TBubbleSortMode } from "../../lib/bubbles/bubbles-types";
 import { runOneShotHudGeolocation } from "../../lib/hud-geolocation";
 import {
   patchHudGeoCoords,
@@ -150,6 +152,8 @@ import {
   EXPERIMENTAL_FEATURE_FLAG_KEYS,
   EXPERIMENTAL_FEATURE_LABELS,
   isExperimentalFeatureEnabled,
+  NEW_TAB_LAYOUT_LABELS,
+  NEW_TAB_LAYOUTS,
 } from "../../lib/settings";
 import { mergeHydratedSettingsWithBaseline } from "../../lib/merge-hydrated-settings";
 import { exportSettingsJsonText } from "../../lib/settings-export";
@@ -1042,6 +1046,12 @@ function App({ initialSettings }: { initialSettings: ISettings }): React.JSX.Ele
     setSettingsAccordionOpen((prev) => ({ ...prev, [section]: true }));
   }, []);
 
+  const openAppearanceSettingsSection = useCallback(() => {
+    openSettingsAccordionSection("appearance");
+    setPendingSettingsSectionJump(null);
+    setOpenSettings(true);
+  }, [openSettingsAccordionSection]);
+
   useEffect(() => {
     if (!openSettings || !pendingSettingsSectionJump) {
       return;
@@ -1262,6 +1272,61 @@ function App({ initialSettings }: { initialSettings: ISettings }): React.JSX.Ele
   const effectiveWidgets = useMemo(
     () => resolveWidgetsForDisplay(settings.widgets, settings.widgetsByDisplay, displayLayoutKey),
     [settings.widgets, settings.widgetsByDisplay, displayLayoutKey],
+  );
+
+  const bubblesModelInput = useMemo(
+    () => ({
+      widgets: effectiveWidgets,
+      todos: settings.todos,
+      notes: settings.notes,
+      notePanels: effectiveNotePanels,
+      cryptoWatchlist: settings.cryptoWatchlist,
+      searchEngine: settings.searchEngine,
+      steamChartsBoardMode: settings.steamChartsBoardMode,
+      balancedNewsCategory: settings.balancedNewsCategory,
+      humorEnabled: settings.humorEnabled,
+      humorIntensity: settings.humorIntensity,
+      importedPlugins: settings.importedPlugins,
+    }),
+    [
+      effectiveWidgets,
+      settings.todos,
+      settings.notes,
+      effectiveNotePanels,
+      settings.cryptoWatchlist,
+      settings.searchEngine,
+      settings.steamChartsBoardMode,
+      settings.balancedNewsCategory,
+      settings.humorEnabled,
+      settings.humorIntensity,
+      settings.importedPlugins,
+    ],
+  );
+
+  const onBubblePinnedIdsChange = useCallback(
+    (ids: string[]) => {
+      void persist((cur) => ({ ...cur, bubblePinnedIds: ids }));
+    },
+    [persist],
+  );
+
+  const onBubbleSortModeChange = useCallback(
+    (mode: TBubbleSortMode) => {
+      void persist((cur) => ({ ...cur, bubbleSortMode: mode }));
+    },
+    [persist],
+  );
+
+  const onBubbleManualRanksChange = useCallback(
+    (ranks: Record<string, number>) => {
+      void persist((cur) => ({ ...cur, bubbleManualRanks: ranks }));
+    },
+    [persist],
+  );
+
+  const bubblesLayoutEnabled = isExperimentalFeatureEnabled(
+    settings.experimentalFeatures,
+    "bubblesNewTab",
   );
 
   const applySearchFocusOnNewTabIfNeeded = useCallback(() => {
@@ -2294,7 +2359,48 @@ function App({ initialSettings }: { initialSettings: ISettings }): React.JSX.Ele
                         <span className="acc-title">Appearance</span>
                       </summary>
                       <div className="acc-body">
-                        <p className="muted sm mb-2">Base mode</p>
+                        <p className="muted sm mb-2">New tab layout</p>
+                        <p className="muted sm mb-2">
+                          Classic HUD is the default panel canvas. Bubbles is an experimental glass
+                          orb layout — enable it under{" "}
+                          <strong className="font-semibold text-text">
+                            Settings › Experimental
+                          </strong>{" "}
+                          first, then choose it here.
+                        </p>
+                        <div className="row wrap">
+                          {NEW_TAB_LAYOUTS.map((layout) => {
+                            const bubblesLocked =
+                              layout === "bubbles" &&
+                              !isExperimentalFeatureEnabled(
+                                s.experimentalFeatures,
+                                "bubblesNewTab",
+                              );
+                            return (
+                              <button
+                                key={layout}
+                                type="button"
+                                className={s.newTabLayout === layout ? "btn primary" : "btn"}
+                                aria-pressed={s.newTabLayout === layout}
+                                disabled={bubblesLocked}
+                                title={
+                                  bubblesLocked
+                                    ? "Turn on Bubbles new-tab layout under Settings › Experimental"
+                                    : undefined
+                                }
+                                onClick={() =>
+                                  void persist((cur) => ({
+                                    ...cur,
+                                    newTabLayout: layout,
+                                  }))
+                                }
+                              >
+                                {NEW_TAB_LAYOUT_LABELS[layout]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="muted sm mb-2 mt-4">Base mode</p>
                         <div className="row wrap">
                           {THEME_MODES.map((mode) => (
                             <button
@@ -5006,431 +5112,451 @@ function App({ initialSettings }: { initialSettings: ISettings }): React.JSX.Ele
           ) : null}
 
           <main className="hud-main">
-            <div ref={hudCanvasRef} className="hud-canvas">
-              <HudPlacementProvider>
-                <div
-                  role="presentation"
-                  className={[
-                    "absolute inset-0 z-[1]",
-                    !s.hudLayoutLocked &&
-                    ((s.backgroundKind === "image" && visibleUserBackground.dataUrl) ||
-                      (s.backgroundKind === "bing" && bingPaintUrl))
-                      ? "pointer-events-auto touch-none"
-                      : "pointer-events-none",
-                    userBackgroundWallpaperPanDraggable ? "cursor-move" : "",
-                  ]
-                    .filter(Boolean)
-                    .join(" ")}
-                  onPointerDown={onBackgroundPanPointerDown}
-                  onPointerMove={onBackgroundPanPointerMove}
-                  onPointerUp={finishBackgroundPan}
-                  onPointerCancel={finishBackgroundPan}
-                  onDoubleClick={onBackgroundPanDoubleClick}
-                  onContextMenu={onUserBackgroundContextMenu}
-                />
-                <HudLayoutMetricsSync canvasRef={hudCanvasRef} enabled />
-                <HudAutoRepositionSync
-                  canvasRef={hudCanvasRef}
-                  hudAutoRepositionEnabled={isHudAutoRepositionEnabled(s)}
-                  layoutBootstrapToken={hudLayoutBootstrapToken}
-                  widgets={effectiveWidgets}
-                  hudPanelPositions={effectiveHudPanelPositions}
-                  notePanels={effectiveNotePanels}
-                  pluginDeckVisible={s.importedPlugins.some((p) => p.enabled)}
-                  notesListPanelVisible={notesListPanelEffectiveVisible}
-                  onLayout={applyAutoHudLayout}
-                />
-                <HudCanvasGrid visible={!s.hudLayoutLocked} />
-                {effectiveWidgets.todo ? (
-                  <DraggableHudPanel
-                    key="todo"
-                    panelId="todo"
+            {s.newTabLayout === "bubbles" && bubblesLayoutEnabled ? (
+              <BubblesCanvas
+                modelInput={bubblesModelInput}
+                bubblePinnedIds={s.bubblePinnedIds}
+                onBubblePinnedIdsChange={onBubblePinnedIdsChange}
+                bubbleSortMode={s.bubbleSortMode}
+                onBubbleSortModeChange={onBubbleSortModeChange}
+                bubbleManualRanks={s.bubbleManualRanks}
+                onBubbleManualRanksChange={onBubbleManualRanksChange}
+                permissionsEpoch={permissionsEpoch}
+                lat={hudGeo.lat}
+                lon={hudGeo.lon}
+                temperatureUnit={effectiveWeatherTemperatureUnit}
+                hourFormat={effectiveClockHourFormat}
+                onOpenSettingsAppearance={openAppearanceSettingsSection}
+                onFocusTodo={openWidgetsSettingsSection}
+                onFocusNote={openWidgetsSettingsSection}
+              />
+            ) : (
+              <div ref={hudCanvasRef} className="hud-canvas">
+                <HudPlacementProvider>
+                  <div
+                    role="presentation"
+                    className={[
+                      "absolute inset-0 z-[1]",
+                      !s.hudLayoutLocked &&
+                      ((s.backgroundKind === "image" && visibleUserBackground.dataUrl) ||
+                        (s.backgroundKind === "bing" && bingPaintUrl))
+                        ? "pointer-events-auto touch-none"
+                        : "pointer-events-none",
+                      userBackgroundWallpaperPanDraggable ? "cursor-move" : "",
+                    ]
+                      .filter(Boolean)
+                      .join(" ")}
+                    onPointerDown={onBackgroundPanPointerDown}
+                    onPointerMove={onBackgroundPanPointerMove}
+                    onPointerUp={finishBackgroundPan}
+                    onPointerCancel={finishBackgroundPan}
+                    onDoubleClick={onBackgroundPanDoubleClick}
+                    onContextMenu={onUserBackgroundContextMenu}
+                  />
+                  <HudLayoutMetricsSync canvasRef={hudCanvasRef} enabled />
+                  <HudAutoRepositionSync
                     canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.todo}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("todo", pos)}
-                  >
-                    <TodoWidget
-                      items={s.todos}
-                      onChange={(todos) => void persist((cur) => ({ ...cur, todos }))}
-                    />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.clock ? (
-                  <DraggableHudPanel
-                    key="clock"
-                    panelId="clock"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.clock}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("clock", pos)}
-                  >
-                    <ClockWidget
-                      locale={hudNumberLocale}
-                      hourFormat={effectiveClockHourFormat}
-                      lat={hudGeo.lat}
-                      lon={hudGeo.lon}
-                      showGeoAccuracyHint={!hudGeo.geoAdjusted}
-                      onOpenGeoSettings={openWeatherSettingsSection}
-                      onSelectHourFormat={(clockHourFormat) =>
-                        void persist((cur) => ({ ...cur, clockHourFormat }))
-                      }
-                    />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.tabGuilt ? (
-                  <DraggableHudPanel
-                    key="tabGuilt"
-                    panelId="tabGuilt"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.tabGuilt}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("tabGuilt", pos)}
-                  >
-                    <TabGuilt
-                      permissionsEpoch={permissionsEpoch}
-                      onOpenTabsSettings={openTabsSettingsSection}
-                    />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.weather ? (
-                  <DraggableHudPanel
-                    key="weather"
-                    panelId="weather"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.weather}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("weather", pos)}
-                  >
-                    <WeatherWidget
-                      lat={hudGeo.lat}
-                      lon={hudGeo.lon}
-                      showGeoAccuracyHint={!hudGeo.geoAdjusted}
-                      onOpenWeatherSettings={openWeatherSettingsSection}
-                      geoStatus={geoStatus}
-                      onUseMyLocationOnce={fetchHudLocationOnce}
-                      effectiveTemperatureUnit={effectiveWeatherTemperatureUnit}
-                      displayLocale={hudNumberLocale}
-                      gamificationEnabled={isExperimentalFeatureEnabled(
-                        s.experimentalFeatures,
-                        "weatherHudGamification",
-                      )}
-                    />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.balancedNews ? (
-                  <DraggableHudPanel
-                    key="balancedNews"
-                    panelId="balancedNews"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.balancedNews}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("balancedNews", pos)}
-                  >
-                    <BalancedNewsWidget
-                      balancedNewsCountryAuto={s.balancedNewsCountryAuto}
-                      balancedNewsCountry={s.balancedNewsCountry}
-                      balancedNewsUseDeviceGeo={s.balancedNewsUseDeviceGeo}
-                      balancedNewsCategory={s.balancedNewsCategory}
-                      balancedNewsTopicCount={s.balancedNewsTopicCount}
-                      balancedNewsApiKey={s.balancedNewsApiKey}
-                      hudGeo={hudGeo}
-                      displayLocale={hudNumberLocale}
-                      onOpenBalancedNewsSettings={openBalancedNewsSettingsSection}
-                      onSelectCategory={(balancedNewsCategory) =>
-                        void persist((cur) => ({ ...cur, balancedNewsCategory }))
-                      }
-                    />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.crypto ? (
-                  <DraggableHudPanel
-                    key="crypto"
-                    panelId="crypto"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.crypto}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("crypto", pos)}
-                  >
-                    <CryptoPricesWidget
-                      view={s.marketsPanelView}
-                      watchlist={s.cryptoWatchlist}
-                      stockWatchlist={s.stockWatchlist}
-                      chartDays={s.cryptoChartDays}
-                      humorEnabled={humorActive}
-                      humorIntensity={s.humorIntensity}
-                      displayLocale={hudNumberLocale}
-                      onSelectChartDays={(cryptoChartDays) =>
-                        void persist((cur) => ({ ...cur, cryptoChartDays }))
-                      }
-                      onWatchlistChange={(cryptoWatchlist) =>
-                        void persist((cur) => ({ ...cur, cryptoWatchlist }))
-                      }
-                      onSelectView={(marketsPanelView) =>
-                        void persist((cur) => ({ ...cur, marketsPanelView }))
-                      }
-                      onStockWatchlistChange={(stockWatchlist) =>
-                        void persist((cur) => ({ ...cur, stockWatchlist }))
-                      }
-                    />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.speedTest ? (
-                  <DraggableHudPanel
-                    key="speedTest"
-                    panelId="speedTest"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.speedTest}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("speedTest", pos)}
-                  >
-                    <SpeedTestWidget
-                      displayLocale={hudNumberLocale}
-                      hourFormat={effectiveClockHourFormat}
-                    />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.steamCharts ? (
-                  <DraggableHudPanel
-                    key="steamCharts"
-                    panelId="steamCharts"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.steamCharts}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("steamCharts", pos)}
-                  >
-                    <SteamChartsWidget
-                      rowCount={s.steamChartsRowCount}
-                      boardMode={s.steamChartsBoardMode}
-                      onBoardModeChange={(steamChartsBoardMode) => {
-                        void persist((cur) => ({ ...cur, steamChartsBoardMode }));
-                      }}
-                      steamWebApiKey={s.steamWebApiKey}
-                      steamId={s.steamChartsSteamId}
-                      displayLocale={hudNumberLocale}
-                      onOpenSteamSettings={openSteamChartsSettingsSection}
-                      onNeedSteamId={openSteamChartsSteamIdSettings}
-                    />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.aiChat ? (
-                  <DraggableHudPanel
-                    key="aiChat"
-                    panelId="aiChat"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.aiChat}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("aiChat", pos)}
-                  >
-                    <AiChatPanel onOpenByoAiSettings={openByoAiSettingsSection} />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.topSites ? (
-                  <DraggableHudPanel
-                    key="topSites"
-                    panelId="topSites"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.topSites}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("topSites", pos)}
-                  >
-                    <TopSitesWidget
-                      permissionsEpoch={permissionsEpoch}
-                      onOpenTopSitesSettings={openTopSitesSettingsSection}
-                    />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.bookmarksStrip ? (
-                  <DraggableHudPanel
-                    key="bookmarksStrip"
-                    panelId="bookmarksStrip"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.bookmarksStrip}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("bookmarksStrip", pos)}
-                  >
-                    <BookmarksWidget
-                      permissionsEpoch={permissionsEpoch}
-                      hidden={s.bookmarksStripHidden}
-                      orderIds={s.bookmarksStripOrder}
-                      onHideBookmark={(bookmark) =>
-                        void persist((cur) => {
-                          const next = hideBookmarksStripBookmark(
-                            cur.bookmarksStripHidden,
-                            cur.bookmarksStripOrder,
-                            bookmark,
-                          );
-                          return {
-                            ...cur,
-                            bookmarksStripHidden: next.hidden,
-                            bookmarksStripOrder: next.orderIds,
-                          };
-                        })
-                      }
-                      onOrderIdsChange={(next) =>
-                        void persist((cur) => ({ ...cur, bookmarksStripOrder: next }))
-                      }
-                      onOpenBookmarksPermissionSettings={openBookmarksPermissionSettingsSection}
-                      onOpenBookmarksHiddenSettings={openBookmarksHiddenSettingsSection}
-                    />
-                  </DraggableHudPanel>
-                ) : null}
-                {s.importedPlugins.some((p) => p.enabled) ? (
-                  <DraggableHudPanel
-                    key="pluginDeck"
-                    panelId="pluginDeck"
-                    canvasRef={hudCanvasRef}
-                    position={effectiveHudPanelPositions.pluginDeck}
-                    locked={s.hudLayoutLocked}
-                    onCommit={(pos) => commitHudPanel("pluginDeck", pos)}
-                  >
-                    <PluginDeck plugins={s.importedPlugins} debug={s.debugPluginSource} />
-                  </DraggableHudPanel>
-                ) : null}
-                {effectiveWidgets.notes ? (
-                  <>
-                    <StickyNoteLayer
+                    hudAutoRepositionEnabled={isHudAutoRepositionEnabled(s)}
+                    layoutBootstrapToken={hudLayoutBootstrapToken}
+                    widgets={effectiveWidgets}
+                    hudPanelPositions={effectiveHudPanelPositions}
+                    notePanels={effectiveNotePanels}
+                    pluginDeckVisible={s.importedPlugins.some((p) => p.enabled)}
+                    notesListPanelVisible={notesListPanelEffectiveVisible}
+                    onLayout={applyAutoHudLayout}
+                  />
+                  <HudCanvasGrid visible={!s.hudLayoutLocked} />
+                  {effectiveWidgets.todo ? (
+                    <DraggableHudPanel
+                      key="todo"
+                      panelId="todo"
                       canvasRef={hudCanvasRef}
-                      notes={s.notes}
-                      notePanels={effectiveNotePanels}
-                      onCommitPosition={(noteId, position) =>
-                        commitStickyNotePosition(noteId, position)
-                      }
-                      onMarkInactive={(noteId) => setNoteActive(noteId, false)}
-                      onTogglePin={(noteId) =>
-                        void persist((cur) => {
-                          const displayKey = displayLayoutKeyRef.current;
-                          const effectivePanels = resolveNotePanelsForDisplay(
-                            cur.notePanels,
-                            cur.notePanelsByDisplay,
-                            displayKey,
-                          );
-                          return {
-                            ...cur,
-                            notePanelsByDisplay: patchNotePanelsForDisplay(
+                      position={effectiveHudPanelPositions.todo}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("todo", pos)}
+                    >
+                      <TodoWidget
+                        items={s.todos}
+                        onChange={(todos) => void persist((cur) => ({ ...cur, todos }))}
+                      />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.clock ? (
+                    <DraggableHudPanel
+                      key="clock"
+                      panelId="clock"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.clock}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("clock", pos)}
+                    >
+                      <ClockWidget
+                        locale={hudNumberLocale}
+                        hourFormat={effectiveClockHourFormat}
+                        lat={hudGeo.lat}
+                        lon={hudGeo.lon}
+                        showGeoAccuracyHint={!hudGeo.geoAdjusted}
+                        onOpenGeoSettings={openWeatherSettingsSection}
+                        onSelectHourFormat={(clockHourFormat) =>
+                          void persist((cur) => ({ ...cur, clockHourFormat }))
+                        }
+                      />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.tabGuilt ? (
+                    <DraggableHudPanel
+                      key="tabGuilt"
+                      panelId="tabGuilt"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.tabGuilt}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("tabGuilt", pos)}
+                    >
+                      <TabGuilt
+                        permissionsEpoch={permissionsEpoch}
+                        onOpenTabsSettings={openTabsSettingsSection}
+                      />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.weather ? (
+                    <DraggableHudPanel
+                      key="weather"
+                      panelId="weather"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.weather}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("weather", pos)}
+                    >
+                      <WeatherWidget
+                        lat={hudGeo.lat}
+                        lon={hudGeo.lon}
+                        showGeoAccuracyHint={!hudGeo.geoAdjusted}
+                        onOpenWeatherSettings={openWeatherSettingsSection}
+                        geoStatus={geoStatus}
+                        onUseMyLocationOnce={fetchHudLocationOnce}
+                        effectiveTemperatureUnit={effectiveWeatherTemperatureUnit}
+                        displayLocale={hudNumberLocale}
+                        gamificationEnabled={isExperimentalFeatureEnabled(
+                          s.experimentalFeatures,
+                          "weatherHudGamification",
+                        )}
+                      />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.balancedNews ? (
+                    <DraggableHudPanel
+                      key="balancedNews"
+                      panelId="balancedNews"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.balancedNews}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("balancedNews", pos)}
+                    >
+                      <BalancedNewsWidget
+                        balancedNewsCountryAuto={s.balancedNewsCountryAuto}
+                        balancedNewsCountry={s.balancedNewsCountry}
+                        balancedNewsUseDeviceGeo={s.balancedNewsUseDeviceGeo}
+                        balancedNewsCategory={s.balancedNewsCategory}
+                        balancedNewsTopicCount={s.balancedNewsTopicCount}
+                        balancedNewsApiKey={s.balancedNewsApiKey}
+                        hudGeo={hudGeo}
+                        displayLocale={hudNumberLocale}
+                        onOpenBalancedNewsSettings={openBalancedNewsSettingsSection}
+                        onSelectCategory={(balancedNewsCategory) =>
+                          void persist((cur) => ({ ...cur, balancedNewsCategory }))
+                        }
+                      />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.crypto ? (
+                    <DraggableHudPanel
+                      key="crypto"
+                      panelId="crypto"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.crypto}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("crypto", pos)}
+                    >
+                      <CryptoPricesWidget
+                        view={s.marketsPanelView}
+                        watchlist={s.cryptoWatchlist}
+                        stockWatchlist={s.stockWatchlist}
+                        chartDays={s.cryptoChartDays}
+                        humorEnabled={humorActive}
+                        humorIntensity={s.humorIntensity}
+                        displayLocale={hudNumberLocale}
+                        onSelectChartDays={(cryptoChartDays) =>
+                          void persist((cur) => ({ ...cur, cryptoChartDays }))
+                        }
+                        onWatchlistChange={(cryptoWatchlist) =>
+                          void persist((cur) => ({ ...cur, cryptoWatchlist }))
+                        }
+                        onSelectView={(marketsPanelView) =>
+                          void persist((cur) => ({ ...cur, marketsPanelView }))
+                        }
+                        onStockWatchlistChange={(stockWatchlist) =>
+                          void persist((cur) => ({ ...cur, stockWatchlist }))
+                        }
+                      />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.speedTest ? (
+                    <DraggableHudPanel
+                      key="speedTest"
+                      panelId="speedTest"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.speedTest}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("speedTest", pos)}
+                    >
+                      <SpeedTestWidget
+                        displayLocale={hudNumberLocale}
+                        hourFormat={effectiveClockHourFormat}
+                      />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.steamCharts ? (
+                    <DraggableHudPanel
+                      key="steamCharts"
+                      panelId="steamCharts"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.steamCharts}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("steamCharts", pos)}
+                    >
+                      <SteamChartsWidget
+                        rowCount={s.steamChartsRowCount}
+                        boardMode={s.steamChartsBoardMode}
+                        onBoardModeChange={(steamChartsBoardMode) => {
+                          void persist((cur) => ({ ...cur, steamChartsBoardMode }));
+                        }}
+                        steamWebApiKey={s.steamWebApiKey}
+                        steamId={s.steamChartsSteamId}
+                        displayLocale={hudNumberLocale}
+                        onOpenSteamSettings={openSteamChartsSettingsSection}
+                        onNeedSteamId={openSteamChartsSteamIdSettings}
+                      />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.aiChat ? (
+                    <DraggableHudPanel
+                      key="aiChat"
+                      panelId="aiChat"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.aiChat}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("aiChat", pos)}
+                    >
+                      <AiChatPanel onOpenByoAiSettings={openByoAiSettingsSection} />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.topSites ? (
+                    <DraggableHudPanel
+                      key="topSites"
+                      panelId="topSites"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.topSites}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("topSites", pos)}
+                    >
+                      <TopSitesWidget
+                        permissionsEpoch={permissionsEpoch}
+                        onOpenTopSitesSettings={openTopSitesSettingsSection}
+                      />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.bookmarksStrip ? (
+                    <DraggableHudPanel
+                      key="bookmarksStrip"
+                      panelId="bookmarksStrip"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.bookmarksStrip}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("bookmarksStrip", pos)}
+                    >
+                      <BookmarksWidget
+                        permissionsEpoch={permissionsEpoch}
+                        hidden={s.bookmarksStripHidden}
+                        orderIds={s.bookmarksStripOrder}
+                        onHideBookmark={(bookmark) =>
+                          void persist((cur) => {
+                            const next = hideBookmarksStripBookmark(
+                              cur.bookmarksStripHidden,
+                              cur.bookmarksStripOrder,
+                              bookmark,
+                            );
+                            return {
+                              ...cur,
+                              bookmarksStripHidden: next.hidden,
+                              bookmarksStripOrder: next.orderIds,
+                            };
+                          })
+                        }
+                        onOrderIdsChange={(next) =>
+                          void persist((cur) => ({ ...cur, bookmarksStripOrder: next }))
+                        }
+                        onOpenBookmarksPermissionSettings={openBookmarksPermissionSettingsSection}
+                        onOpenBookmarksHiddenSettings={openBookmarksHiddenSettingsSection}
+                      />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {s.importedPlugins.some((p) => p.enabled) ? (
+                    <DraggableHudPanel
+                      key="pluginDeck"
+                      panelId="pluginDeck"
+                      canvasRef={hudCanvasRef}
+                      position={effectiveHudPanelPositions.pluginDeck}
+                      locked={s.hudLayoutLocked}
+                      onCommit={(pos) => commitHudPanel("pluginDeck", pos)}
+                    >
+                      <PluginDeck plugins={s.importedPlugins} debug={s.debugPluginSource} />
+                    </DraggableHudPanel>
+                  ) : null}
+                  {effectiveWidgets.notes ? (
+                    <>
+                      <StickyNoteLayer
+                        canvasRef={hudCanvasRef}
+                        notes={s.notes}
+                        notePanels={effectiveNotePanels}
+                        onCommitPosition={(noteId, position) =>
+                          commitStickyNotePosition(noteId, position)
+                        }
+                        onMarkInactive={(noteId) => setNoteActive(noteId, false)}
+                        onTogglePin={(noteId) =>
+                          void persist((cur) => {
+                            const displayKey = displayLayoutKeyRef.current;
+                            const effectivePanels = resolveNotePanelsForDisplay(
+                              cur.notePanels,
                               cur.notePanelsByDisplay,
                               displayKey,
-                              effectivePanels.map((p) =>
-                                p.noteId === noteId ? { ...p, pinned: !p.pinned } : p,
-                              ),
-                            ),
-                          };
-                        })
-                      }
-                      onToggleNotesList={toggleNotesListPanel}
-                      notesListPanelVisible={notesListPanelEffectiveVisible}
-                      onUpdateNote={(noteId, patch) =>
-                        void persist((cur) => {
-                          const now = Date.now();
-                          let changed = false;
-                          const nextNotes = cur.notes.map((n) => {
-                            if (n.id !== noteId) return n;
-                            const merged = applyNotePersistPatch(n, patch, now);
-                            if (!merged) return n;
-                            changed = true;
-                            return merged;
-                          });
-                          if (!changed) return cur;
-                          return { ...cur, notes: nextNotes };
-                        })
-                      }
-                      onDeleteNote={(noteId) =>
-                        void persist((cur) => {
-                          const target = cur.notes.find((n) => n.id === noteId);
-                          if (!target || !isNoteDeleteAllowed(target)) return cur;
-                          if (relockPromptNoteIdAfterAutoHudUnlockRef.current === noteId) {
-                            relockPromptNoteIdAfterAutoHudUnlockRef.current = null;
-                          }
-                          return {
-                            ...cur,
-                            notes: cur.notes.filter((n) => n.id !== noteId),
-                            notePanels: cur.notePanels.filter((p) => p.noteId !== noteId),
-                            notePanelsByDisplay: removeNoteFromAllDisplays(
-                              cur.notePanelsByDisplay,
-                              noteId,
-                            ),
-                          };
-                        })
-                      }
-                    />
-                    {notesListPanelEffectiveVisible ? (
-                      <DraggableHudPanel
-                        key="notes-master"
-                        panelId="notes"
-                        canvasRef={hudCanvasRef}
-                        position={effectiveHudPanelPositions.notes}
-                        locked={s.hudLayoutLocked}
-                        zIndexBase={10}
-                        onCommit={(pos) => commitHudPanel("notes", pos)}
-                      >
-                        <NotesMasterList
-                          notes={s.notes}
-                          notePanels={effectiveNotePanels}
-                          onSetNoteActive={setNoteActive}
-                          onCreateNote={({ id, tags }) =>
-                            void persist((cur) => {
-                              const now = Date.now();
-                              return {
-                                ...cur,
-                                notes: [
-                                  {
-                                    id,
-                                    name: "",
-                                    tags,
-                                    text: "",
-                                    locked: false,
-                                    createdAt: now,
-                                    updatedAt: now,
-                                  },
-                                  ...cur.notes,
-                                ],
-                              };
-                            })
-                          }
-                          onUpdateNote={(noteId, patch) =>
-                            void persist((cur) => {
-                              const now = Date.now();
-                              let changed = false;
-                              const nextNotes = cur.notes.map((n) => {
-                                if (n.id !== noteId) return n;
-                                const merged = applyNotePersistPatch(n, patch, now);
-                                if (!merged) return n;
-                                changed = true;
-                                return merged;
-                              });
-                              if (!changed) return cur;
-                              return { ...cur, notes: nextNotes };
-                            })
-                          }
-                          onDeleteNote={(noteId) =>
-                            void persist((cur) => {
-                              const target = cur.notes.find((n) => n.id === noteId);
-                              if (!target || !isNoteDeleteAllowed(target)) return cur;
-                              if (relockPromptNoteIdAfterAutoHudUnlockRef.current === noteId) {
-                                relockPromptNoteIdAfterAutoHudUnlockRef.current = null;
-                              }
-                              return {
-                                ...cur,
-                                notes: cur.notes.filter((n) => n.id !== noteId),
-                                notePanels: cur.notePanels.filter((p) => p.noteId !== noteId),
-                                notePanelsByDisplay: removeNoteFromAllDisplays(
-                                  cur.notePanelsByDisplay,
-                                  noteId,
+                            );
+                            return {
+                              ...cur,
+                              notePanelsByDisplay: patchNotePanelsForDisplay(
+                                cur.notePanelsByDisplay,
+                                displayKey,
+                                effectivePanels.map((p) =>
+                                  p.noteId === noteId ? { ...p, pinned: !p.pinned } : p,
                                 ),
-                              };
-                            })
-                          }
-                          onHideListPanel={() =>
-                            void persist((cur) => ({ ...cur, notesListPanelVisible: false }))
-                          }
-                          canHideListPanel={hasVisibleStickyNotes}
-                        />
-                      </DraggableHudPanel>
-                    ) : null}
-                  </>
-                ) : null}
-              </HudPlacementProvider>
-            </div>
+                              ),
+                            };
+                          })
+                        }
+                        onToggleNotesList={toggleNotesListPanel}
+                        notesListPanelVisible={notesListPanelEffectiveVisible}
+                        onUpdateNote={(noteId, patch) =>
+                          void persist((cur) => {
+                            const now = Date.now();
+                            let changed = false;
+                            const nextNotes = cur.notes.map((n) => {
+                              if (n.id !== noteId) return n;
+                              const merged = applyNotePersistPatch(n, patch, now);
+                              if (!merged) return n;
+                              changed = true;
+                              return merged;
+                            });
+                            if (!changed) return cur;
+                            return { ...cur, notes: nextNotes };
+                          })
+                        }
+                        onDeleteNote={(noteId) =>
+                          void persist((cur) => {
+                            const target = cur.notes.find((n) => n.id === noteId);
+                            if (!target || !isNoteDeleteAllowed(target)) return cur;
+                            if (relockPromptNoteIdAfterAutoHudUnlockRef.current === noteId) {
+                              relockPromptNoteIdAfterAutoHudUnlockRef.current = null;
+                            }
+                            return {
+                              ...cur,
+                              notes: cur.notes.filter((n) => n.id !== noteId),
+                              notePanels: cur.notePanels.filter((p) => p.noteId !== noteId),
+                              notePanelsByDisplay: removeNoteFromAllDisplays(
+                                cur.notePanelsByDisplay,
+                                noteId,
+                              ),
+                            };
+                          })
+                        }
+                      />
+                      {notesListPanelEffectiveVisible ? (
+                        <DraggableHudPanel
+                          key="notes-master"
+                          panelId="notes"
+                          canvasRef={hudCanvasRef}
+                          position={effectiveHudPanelPositions.notes}
+                          locked={s.hudLayoutLocked}
+                          zIndexBase={10}
+                          onCommit={(pos) => commitHudPanel("notes", pos)}
+                        >
+                          <NotesMasterList
+                            notes={s.notes}
+                            notePanels={effectiveNotePanels}
+                            onSetNoteActive={setNoteActive}
+                            onCreateNote={({ id, tags }) =>
+                              void persist((cur) => {
+                                const now = Date.now();
+                                return {
+                                  ...cur,
+                                  notes: [
+                                    {
+                                      id,
+                                      name: "",
+                                      tags,
+                                      text: "",
+                                      locked: false,
+                                      createdAt: now,
+                                      updatedAt: now,
+                                    },
+                                    ...cur.notes,
+                                  ],
+                                };
+                              })
+                            }
+                            onUpdateNote={(noteId, patch) =>
+                              void persist((cur) => {
+                                const now = Date.now();
+                                let changed = false;
+                                const nextNotes = cur.notes.map((n) => {
+                                  if (n.id !== noteId) return n;
+                                  const merged = applyNotePersistPatch(n, patch, now);
+                                  if (!merged) return n;
+                                  changed = true;
+                                  return merged;
+                                });
+                                if (!changed) return cur;
+                                return { ...cur, notes: nextNotes };
+                              })
+                            }
+                            onDeleteNote={(noteId) =>
+                              void persist((cur) => {
+                                const target = cur.notes.find((n) => n.id === noteId);
+                                if (!target || !isNoteDeleteAllowed(target)) return cur;
+                                if (relockPromptNoteIdAfterAutoHudUnlockRef.current === noteId) {
+                                  relockPromptNoteIdAfterAutoHudUnlockRef.current = null;
+                                }
+                                return {
+                                  ...cur,
+                                  notes: cur.notes.filter((n) => n.id !== noteId),
+                                  notePanels: cur.notePanels.filter((p) => p.noteId !== noteId),
+                                  notePanelsByDisplay: removeNoteFromAllDisplays(
+                                    cur.notePanelsByDisplay,
+                                    noteId,
+                                  ),
+                                };
+                              })
+                            }
+                            onHideListPanel={() =>
+                              void persist((cur) => ({ ...cur, notesListPanelVisible: false }))
+                            }
+                            canHideListPanel={hasVisibleStickyNotes}
+                          />
+                        </DraggableHudPanel>
+                      ) : null}
+                    </>
+                  ) : null}
+                </HudPlacementProvider>
+              </div>
+            )}
           </main>
 
           <footer className="footer muted sm">

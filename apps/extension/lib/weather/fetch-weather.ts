@@ -31,9 +31,20 @@ export interface IWeatherDayForecast {
   feelsLikeLow: number | null;
 }
 
+/** One hourly forecast row (Open-Meteo `hourly`). */
+export interface IWeatherHourlyForecast {
+  /** ISO-ish time from the API (e.g. `2026-06-09T15:00`). */
+  time: string;
+  temperature: number;
+  code: number;
+  summary: string;
+}
+
 export interface IWeatherForecast {
   current: IWeatherSnapshot;
   daily: IWeatherDayForecast[];
+  /** Next several hours for Bubbles / glance strips (may be empty on older caches). */
+  hourly?: IWeatherHourlyForecast[];
 }
 
 export { summarizeWeatherCode } from "./summarize-weather-code";
@@ -76,7 +87,9 @@ export async function fetchOpenMeteo(
       "sunset",
     ].join(","),
   );
+  url.searchParams.set("hourly", ["temperature_2m", "weather_code"].join(","));
   url.searchParams.set("forecast_days", "10");
+  url.searchParams.set("forecast_hours", "24");
   url.searchParams.set("timezone", "auto");
   url.searchParams.set("temperature_unit", temperatureUnit);
   url.searchParams.set("wind_speed_unit", temperatureUnit === "fahrenheit" ? "mph" : "kmh");

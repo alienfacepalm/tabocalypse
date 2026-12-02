@@ -1,23 +1,28 @@
 /** Experimental feature toggles (Settings > Experimental). All default off until opted in. */
 
-export type TExperimentalFeatureFlag = "weatherHudGamification";
+export type TExperimentalFeatureFlag = "weatherHudGamification" | "bubblesNewTab";
 
 export const EXPERIMENTAL_FEATURE_FLAG_KEYS: readonly TExperimentalFeatureFlag[] = [
   "weatherHudGamification",
+  "bubblesNewTab",
 ] as const;
 
 export const DEFAULT_EXPERIMENTAL_FEATURES: Record<TExperimentalFeatureFlag, boolean> = {
   weatherHudGamification: false,
+  bubblesNewTab: false,
 };
 
 /** Plain-language labels for Settings checkboxes (not raw flag keys). */
 export const EXPERIMENTAL_FEATURE_LABELS: Record<TExperimentalFeatureFlag, string> = {
   weatherHudGamification: "Weather HUD streak & points",
+  bubblesNewTab: "Bubbles new-tab layout",
 };
 
 export const EXPERIMENTAL_FEATURE_DESCRIPTIONS: Record<TExperimentalFeatureFlag, string> = {
   weatherHudGamification:
     "Show a local daily streak and points in Weather → Forecast. Stored on this device only; no account.",
+  bubblesNewTab:
+    "Enable Settings › Appearance › New tab layout › Bubbles — glass orbs with priority physics. Experimental.",
 };
 
 /** Merge stored experimental flags into defaults; ignores unknown keys. */

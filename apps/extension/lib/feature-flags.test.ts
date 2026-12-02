@@ -17,9 +17,11 @@ describe("mergeExperimentalFeatures", () => {
   it("merges known keys and ignores unknown keys", () => {
     const merged = mergeExperimentalFeatures({
       weatherHudGamification: true,
+      bubblesNewTab: true,
       futureFlag: true,
     });
     expect(merged.weatherHudGamification).toBe(true);
+    expect(merged.bubblesNewTab).toBe(true);
     expect(Object.keys(merged).sort()).toEqual([...EXPERIMENTAL_FEATURE_FLAG_KEYS].sort());
   });
 

@@ -1,5 +1,10 @@
 import type { TWeatherTemperatureUnit } from "./weather-units";
-import type { IWeatherDayForecast, IWeatherForecast, IWeatherSnapshot } from "./fetch-weather";
+import type {
+  IWeatherDayForecast,
+  IWeatherForecast,
+  IWeatherHourlyForecast,
+  IWeatherSnapshot,
+} from "./fetch-weather";
 import { summarizeWeatherCode } from "./summarize-weather-code";
 
 interface IOpenMeteoForecastPayload {
@@ -11,6 +16,11 @@ interface IOpenMeteoForecastPayload {
     wind_direction_10m?: number;
     relative_humidity_2m?: number;
     precipitation?: number;
+  };
+  hourly?: {
+    time?: string[];
+    temperature_2m?: number[];
+    weather_code?: number[];
   };
   daily?: {
     time?: string[];
@@ -105,5 +115,24 @@ export function parseOpenMeteoForecastPayload(
     precipitation: readOptionalFiniteNumber(data.current?.precipitation),
   };
 
-  return { current, daily };
+  const hourlyTimes = data.hourly?.time ?? [];
+  const hourlyTemps = data.hourly?.temperature_2m ?? [];
+  const hourlyCodes = data.hourly?.weather_code ?? [];
+  const hourlyCount = Math.min(hourlyTimes.length, hourlyTemps.length, 24);
+  const hourly: IWeatherHourlyForecast[] = [];
+  for (let i = 0; i < hourlyCount; i += 1) {
+    const time = hourlyTimes[i];
+    const temperature = hourlyTemps[i];
+    if (typeof time !== "string" || !Number.isFinite(temperature)) continue;
+    const hourCode = hourlyCodes[i];
+    const resolvedCode = typeof hourCode === "number" ? hourCode : code;
+    hourly.push({
+      time,
+      temperature,
+      code: resolvedCode,
+      summary: summarizeWeatherCode(resolvedCode),
+    });
+  }
+
+  return { current, daily, hourly };
 }
