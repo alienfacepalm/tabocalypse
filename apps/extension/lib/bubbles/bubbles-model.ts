@@ -17,7 +17,6 @@ import { formatTemperatureValue } from "../weather/format-weather-temperature";
 import type { IWeatherForecast } from "../weather/fetch-weather";
 import type { TWeatherTemperatureUnit } from "../weather/weather-units";
 import {
-  applySearchBoost,
   isBubblePinned,
   PIN_BOOST,
   priorityForGroup,
@@ -25,10 +24,7 @@ import {
   priorityForTodo,
   priorityFromListIndex,
 } from "./bubbles-priority";
-import {
-  buildWeatherDaysDetail,
-  buildWeatherNowDetail,
-} from "./bubbles-records-detail";
+import { buildWeatherDaysDetail, buildWeatherNowDetail } from "./bubbles-records-detail";
 import { scoreBubbleTree } from "./bubbles-score";
 import {
   BUBBLE_WIDGET_HUES,
@@ -92,7 +88,10 @@ function widgetHue(storageKey: string, fallback: number): number {
   return BUBBLE_WIDGET_HUES[storageKey] ?? fallback;
 }
 
-function applyManualRanks(nodes: IBubbleNode[], ranks: Record<string, number> | undefined): IBubbleNode[] {
+function applyManualRanks(
+  nodes: IBubbleNode[],
+  ranks: Record<string, number> | undefined,
+): IBubbleNode[] {
   if (!ranks || Object.keys(ranks).length === 0) {
     return nodes.map((n) => ({
       ...n,
@@ -132,19 +131,6 @@ function linkRecord(input: {
     url: input.url,
     faviconUrl: input.url ? faviconUrl(input.url) : undefined,
   };
-}
-
-function boostTree(nodes: IBubbleNode[], query: string): IBubbleNode[] {
-  return nodes.map((node) => {
-    const children = node.children ? boostTree(node.children, query) : undefined;
-    const childBoost =
-      children && children.length > 0 ? Math.max(...children.map((c) => c.priority)) * 0.15 : 0;
-    return {
-      ...node,
-      priority: applySearchBoost(node.priority + childBoost, node.label, query),
-      children,
-    };
-  });
 }
 
 function buildTodoBubble(todos: ITodoItem[], accentIndex: number): IBubbleNode {
@@ -287,9 +273,7 @@ function buildLinkGroup(input: {
     action: { type: "expand" },
     accentIndex: input.accentIndex,
     hue: input.hue,
-    glance: input.topSites
-      ? `${children.length} sites`
-      : `${children.length} saved`,
+    glance: input.topSites ? `${children.length} sites` : `${children.length} saved`,
     children,
     records: children.flatMap((c) => c.records ?? []),
     surface: {

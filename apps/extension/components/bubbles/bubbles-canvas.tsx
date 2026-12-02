@@ -17,19 +17,24 @@ type TBubbleFieldRenderer = {
 };
 import {
   createBubbleWorld,
+  isBubbleWorldSettled,
   stepBubblePhysics,
   syncBodyTargets,
   wakeBubbleBody,
 } from "../../lib/bubbles/bubbles-physics";
+import { nudgeBubbleManualRank } from "../../lib/bubbles/bubbles-preferences";
 import {
   buildWeatherDaysDetail,
   buildWeatherPanelDetail,
 } from "../../lib/bubbles/bubbles-records-detail";
-import { toggleBubblePin } from "../../lib/bubbles/bubbles-priority";
-import type {
-  IBubbleBody,
-  IBubbleNode,
-  IBubbleRecordsPanelState,
+import { labelMatchesSearch, toggleBubblePin } from "../../lib/bubbles/bubbles-priority";
+import {
+  BUBBLE_SORT_MODE_LABELS,
+  BUBBLE_SORT_MODES,
+  type IBubbleBody,
+  type IBubbleNode,
+  type IBubbleRecordsPanelState,
+  type TBubbleSortMode,
 } from "../../lib/bubbles/bubbles-types";
 import type { TClockHourFormat } from "../../lib/clock-hour-format";
 import { getNavigatorFormattingLocale } from "../../lib/locale-units";
@@ -50,9 +55,15 @@ export interface IBubblesCanvasProps {
     | "clockLabel"
     | "tabCount"
     | "bubblePinnedIds"
+    | "bubbleSortMode"
+    | "bubbleManualRanks"
   >;
   bubblePinnedIds: string[];
   onBubblePinnedIdsChange: (ids: string[]) => void;
+  bubbleSortMode: TBubbleSortMode;
+  onBubbleSortModeChange: (mode: TBubbleSortMode) => void;
+  bubbleManualRanks: Record<string, number>;
+  onBubbleManualRanksChange: (ranks: Record<string, number>) => void;
   permissionsEpoch: number;
   lat: number;
   lon: number;
@@ -92,6 +103,10 @@ export function BubblesCanvas({
   modelInput,
   bubblePinnedIds,
   onBubblePinnedIdsChange,
+  bubbleSortMode,
+  onBubbleSortModeChange,
+  bubbleManualRanks,
+  onBubbleManualRanksChange,
   permissionsEpoch,
   lat,
   lon,
@@ -284,8 +299,21 @@ export function BubblesCanvas({
         clockLabel,
         tabCount,
         bubblePinnedIds,
+        bubbleSortMode,
+        bubbleManualRanks,
       }),
-    [modelInput, bookmarks, topSites, searchQuery, weather, clockLabel, tabCount, bubblePinnedIds],
+    [
+      modelInput,
+      bookmarks,
+      topSites,
+      searchQuery,
+      weather,
+      clockLabel,
+      tabCount,
+      bubblePinnedIds,
+      bubbleSortMode,
+      bubbleManualRanks,
+    ],
   );
 
   const visibleNodes: IBubbleNode[] = useMemo(
@@ -294,7 +322,7 @@ export function BubblesCanvas({
   );
 
   const breadcrumbParts = useMemo(() => {
-    const parts: { id: string; label: string }[] = [{ id: "", label: "Home" }];
+    const parts: { id: string; label: string }[] = [{ id: "", label: "Everything" }];
     let level = roots;
     for (const id of pathIds) {
       const node = level.find((n) => n.id === id);
@@ -338,12 +366,17 @@ export function BubblesCanvas({
     }
   }, [visibleNodes, searchQuery, rebuildWorld]);
 
-  // Physics + render loop (refs, not React state)
+  // Physics + render loop (refs, not React state). Pauses when settled or tab hidden.
   useEffect(() => {
     if (recordsPanel) return;
     let frame = 0;
     let last = performance.now();
     const tick = (now: number) => {
+      if (typeof document !== "undefined" && document.hidden) {
+        last = now;
+        frame = requestAnimationFrame(tick);
+        return;
+      }
       const frameSec = Math.min(0.05, (now - last) / 1000);
       last = now;
       const world = worldRef.current;
@@ -352,15 +385,21 @@ export function BubblesCanvas({
         world.width = host.clientWidth || world.width;
         world.height = host.clientHeight || world.height;
       }
-      stepBubblePhysics(world, frameSec);
+      const settled = isBubbleWorldSettled(world) && !dragRef.current;
+      if (!settled || frameSec > 0.02) {
+        stepBubblePhysics(world, frameSec);
+      }
       bodiesRef.current = world.bodies;
 
       for (const body of world.bodies) {
         const el = orbElsRef.current.get(body.id);
         if (el) {
-          el.style.transform = `translate(${body.x - body.radius}px, ${body.y - body.radius}px)`;
-          el.style.width = `${body.radius * 2}px`;
-          el.style.height = `${body.radius * 2}px`;
+          const appear = body.appear >= 1 ? 1 : 1 - Math.pow(1 - Math.max(0, body.appear), 3);
+          const r = body.radius * appear;
+          el.style.transform = `translate(${body.x - r}px, ${body.y - r}px)`;
+          el.style.width = `${r * 2}px`;
+          el.style.height = `${r * 2}px`;
+          el.style.opacity = String(Math.min(1, body.appear * 1.5));
         }
       }
 
@@ -404,23 +443,13 @@ export function BubblesCanvas({
               },
             ];
       const parentLabel =
-        breadcrumbParts.length > 1
-          ? breadcrumbParts[breadcrumbParts.length - 1]?.label
-          : undefined;
+        breadcrumbParts.length > 1 ? breadcrumbParts[breadcrumbParts.length - 1]?.label : undefined;
       let detail = body.detail;
       if (!detail && body.id.startsWith("weather:") && weather?.forecast) {
         detail =
           body.id.includes("ten-day") || body.id.includes("10day")
-            ? buildWeatherDaysDetail(
-                weather.forecast,
-                weather.temperatureUnit,
-                weather.locale,
-              )
-            : buildWeatherPanelDetail(
-                weather.forecast,
-                weather.temperatureUnit,
-                weather.locale,
-              );
+            ? buildWeatherDaysDetail(weather.forecast, weather.temperatureUnit, weather.locale)
+            : buildWeatherPanelDetail(weather.forecast, weather.temperatureUnit, weather.locale);
       }
       setRecordsPanel({
         nodeId: body.id,
@@ -484,11 +513,18 @@ export function BubblesCanvas({
         setRecordsPanel(null);
         return;
       }
-      if (pathIds.length > 0) goBack();
+      if (pathIds.length > 0) {
+        goBack();
+        return;
+      }
+      if (searchDraft || searchQuery) {
+        setSearchDraft("");
+        setSearchQuery("");
+      }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [recordsPanel, pathIds, goBack]);
+  }, [recordsPanel, pathIds, goBack, searchDraft, searchQuery]);
 
   const activateBody = useCallback(
     (body: IBubbleBody) => {
@@ -547,12 +583,59 @@ export function BubblesCanvas({
     const moved = drag.moved;
     dragRef.current = null;
     const live = bodiesRef.current.find((b) => b.id === body.id) ?? body;
-    if (!moved) activateBody(live);
+    if (moved) {
+      const host = hostRef.current;
+      const w = host?.clientWidth || worldRef.current.width;
+      const h = host?.clientHeight || worldRef.current.height;
+      const pinR = Math.min(w, h) * 0.1;
+      if (Math.hypot(live.x - w / 2, live.y - (h / 2 + 10)) < pinR) {
+        const next = toggleBubblePin(live.id, bubblePinnedIds);
+        onBubblePinnedIdsChange(next);
+        setStatus(next.includes(live.id) ? `Pinned ${live.label}` : `Unpinned ${live.label}`);
+      }
+      return;
+    }
+    activateBody(live);
   };
+
+  const openBestSearchMatch = useCallback(() => {
+    const q = searchDraft.trim();
+    if (!q) return;
+    setSearchQuery(q);
+    const ranked = [...roots].sort((a, b) => b.priority - a.priority);
+    for (const r of ranked) {
+      const selfHit = labelMatchesSearch(`${r.label} ${r.glance ?? ""}`, q);
+      const kid = (r.children ?? []).find((c) =>
+        labelMatchesSearch(`${c.label} ${c.glance ?? ""}`, q),
+      );
+      if (kid) {
+        setPathIds([r.id]);
+        setStatus(`Opened ${kid.label}`);
+        window.setTimeout(
+          () => {
+            const body = bodiesRef.current.find((b) => b.id === kid.id);
+            if (body) activateBody(body);
+          },
+          reducedMotionRef.current ? 0 : 420,
+        );
+        return;
+      }
+      if (selfHit) {
+        if (r.children && r.children.length > 0) {
+          setPathIds([r.id]);
+          setStatus(`Inside ${r.label}`);
+        } else {
+          const body = bodiesRef.current.find((b) => b.id === r.id);
+          if (body) activateBody(body);
+        }
+        return;
+      }
+    }
+  }, [activateBody, roots, searchDraft]);
 
   const submitSearch = (event: React.FormEvent) => {
     event.preventDefault();
-    setSearchQuery(searchDraft.trim());
+    openBestSearchMatch();
   };
 
   // Live search while typing (debounced) — Enter still submits
@@ -577,6 +660,16 @@ export function BubblesCanvas({
       );
     },
     [bubblePinnedIds, onBubblePinnedIdsChange],
+  );
+
+  const nudgeRank = useCallback(
+    (nodeId: string, delta: number) => {
+      const current = bubbleManualRanks[nodeId] ?? null;
+      const nextRank = nudgeBubbleManualRank(current, delta);
+      onBubbleManualRanksChange({ ...bubbleManualRanks, [nodeId]: nextRank });
+      setStatus(delta > 0 ? "More important" : "Less important");
+    },
+    [bubbleManualRanks, onBubbleManualRanksChange],
   );
 
   const bindOrbRef = useCallback((id: string, el: HTMLButtonElement | null) => {
@@ -618,47 +711,110 @@ export function BubblesCanvas({
         aria-hidden
       />
 
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col gap-2 p-3">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2">
-          {pathIds.length > 0 ? (
-            <HudTip tip="Return to the parent level">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-center justify-between gap-2.5 p-3.5">
+        <nav
+          className="pointer-events-auto flex flex-wrap items-center gap-1.5 text-sm text-white/85"
+          aria-label="Breadcrumb"
+        >
+          {breadcrumbParts.map((part, i) => (
+            <React.Fragment key={`${part.id}-${i}`}>
+              {i > 0 ? <span className="text-white/40">›</span> : null}
               <button
                 type="button"
-                className="btn ghost sm has-icon"
-                aria-label="Back to parent bubbles"
+                className={[
+                  "rounded-full border border-white/20 px-3.5 py-1.5 text-[13px] backdrop-blur-md transition-colors duration-100",
+                  i === breadcrumbParts.length - 1
+                    ? "bg-white/16 text-white"
+                    : "bg-white/8 text-white/85 hover:bg-white/14 active:bg-white/18",
+                ].join(" ")}
+                disabled={i === breadcrumbParts.length - 1}
+                aria-label={i === 0 ? "Back to Everything" : `Go to ${part.label}`}
+                onClick={() => {
+                  if (i === 0) {
+                    setPathIds([]);
+                    setRecordsPanel(null);
+                    return;
+                  }
+                  setPathIds(pathIds.slice(0, i));
+                  setRecordsPanel(null);
+                }}
+              >
+                {part.label}
+              </button>
+            </React.Fragment>
+          ))}
+          {pathIds.length > 0 ? (
+            <HudTip tip="Return to Everything">
+              <button
+                type="button"
+                className="btn ghost icon-only sm"
+                aria-label="Back"
                 onClick={goBack}
               >
                 <ArrowLeft size={18} strokeWidth={2} aria-hidden />
-                <span>Back</span>
               </button>
             </HudTip>
           ) : null}
-          <nav
-            className="flex min-w-0 flex-1 flex-wrap items-center gap-1 text-sm"
-            aria-label="Breadcrumb"
+        </nav>
+        <form
+          className="pointer-events-auto relative min-w-[180px] max-w-[320px] flex-1"
+          onSubmit={submitSearch}
+        >
+          <Search
+            size={16}
+            strokeWidth={2}
+            className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/70"
+            aria-hidden
+          />
+          <label className="sr-only" htmlFor="bubbles-search-input">
+            Search bubbles
+          </label>
+          <input
+            id="bubbles-search-input"
+            className="w-full rounded-full border border-white/20 bg-white/8 py-2.5 pl-[38px] pr-4 text-sm text-white outline-none backdrop-blur-[14px] placeholder:text-white/45"
+            value={searchDraft}
+            onChange={(e) => setSearchDraft(e.target.value)}
+            placeholder="Search bubbles… try rain or btc"
+            autoComplete="off"
+            aria-label="Search bubbles"
+          />
+        </form>
+      </div>
+
+      <div className="pointer-events-none absolute inset-x-0 bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 px-4 text-xs text-white/60">
+        <span className="pointer-events-none">
+          {pathIds.length > 0
+            ? "Tap a bubble for details · Tap outside or Esc to go back"
+            : "Drag to throw · Tap to open · Drop on the middle to pin"}
+          {status ? ` · ${status}` : ""}
+        </span>
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1.5">
+          <div
+            className="flex flex-wrap gap-1 rounded-full border border-white/20 bg-black/30 p-1 backdrop-blur-md"
+            role="group"
+            aria-label="Bubble sort"
           >
-            {breadcrumbParts.map((part, i) => (
-              <React.Fragment key={`${part.id}-${i}`}>
-                {i > 0 ? <span className="text-muted">/</span> : null}
-                <button
-                  type="button"
-                  className="linkish truncate px-1 py-0.5 font-display text-[0.7rem] uppercase tracking-wider text-muted hover:text-accent active:text-accent2"
-                  disabled={i === breadcrumbParts.length - 1}
-                  onClick={() => {
-                    if (i === 0) setPathIds([]);
-                    else setPathIds(pathIds.slice(0, i));
-                    setRecordsPanel(null);
-                  }}
-                >
-                  {part.label}
-                </button>
-              </React.Fragment>
+            {BUBBLE_SORT_MODES.map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                className={[
+                  "rounded-full px-2.5 py-1 text-[11px] transition-colors duration-100",
+                  bubbleSortMode === mode
+                    ? "bg-white/20 text-white"
+                    : "text-white/70 hover:bg-white/10 hover:text-white active:bg-white/14",
+                ].join(" ")}
+                aria-pressed={bubbleSortMode === mode}
+                onClick={() => onBubbleSortModeChange(mode)}
+              >
+                {BUBBLE_SORT_MODE_LABELS[mode]}
+              </button>
             ))}
-          </nav>
+          </div>
           <HudTip tip="Open Settings › Appearance to leave Bubbles">
             <button
               type="button"
-              className="btn ghost sm"
+              className="rounded-full border border-white/25 px-2.5 py-1 text-[11px] text-white/80 transition-colors duration-100 hover:bg-white/10 active:bg-white/14"
               onClick={onOpenSettingsAppearance}
               aria-label="Open Settings Appearance to change new tab layout"
             >
@@ -666,40 +822,6 @@ export function BubblesCanvas({
             </button>
           </HudTip>
         </div>
-        <form
-          className="pointer-events-auto flex max-w-md items-center gap-2"
-          onSubmit={submitSearch}
-        >
-          <label className="sr-only" htmlFor="bubbles-search-input">
-            Filter bubbles
-          </label>
-          <input
-            id="bubbles-search-input"
-            className="input min-w-0 flex-1 bg-surface/40 backdrop-blur-md"
-            value={searchDraft}
-            onChange={(e) => setSearchDraft(e.target.value)}
-            placeholder="Search bubbles…"
-            autoComplete="off"
-          />
-          <HudTip tip="Highlight matching bubbles and pull them forward">
-            <button
-              type="submit"
-              className="btn primary icon-only sm"
-              aria-label="Apply bubble search"
-            >
-              <Search size={18} strokeWidth={2} aria-hidden />
-            </button>
-          </HudTip>
-        </form>
-        {status ? (
-          <p className="pointer-events-auto m-0 max-w-2xl text-sm text-muted" role="status">
-            {status}
-          </p>
-        ) : (
-          <p className="pointer-events-auto m-0 max-w-2xl text-sm text-muted">
-            Drag to throw · open a group to zoom in · leaf opens frosted records · pin to boost
-          </p>
-        )}
       </div>
 
       <div
@@ -737,8 +859,15 @@ export function BubblesCanvas({
       {recordsPanel ? (
         <BubblesRecordsPanel
           panel={recordsPanel}
+          parentLabel={
+            breadcrumbParts.length > 1
+              ? breadcrumbParts[breadcrumbParts.length - 1]?.label
+              : undefined
+          }
           onClose={closeRecordsPanel}
           onTogglePin={onTogglePin}
+          onMoreImportant={(id) => nudgeRank(id, 0.25)}
+          onLessImportant={(id) => nudgeRank(id, -0.25)}
         />
       ) : null}
     </div>

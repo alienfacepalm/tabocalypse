@@ -87,30 +87,35 @@ export function BubblesOrbOverlay({
               code={body.surface.code}
               size={Math.max(22, Math.min(44, Math.round(body.radius * 0.5)))}
             />
-            <span className="font-display text-[1.05em] font-bold leading-none tracking-wide">
+            <span className="font-display text-[1.05em] font-bold leading-none tracking-wide normal-case">
               {body.surface.temperatureLabel}
             </span>
-            <span className="line-clamp-1 max-w-full font-sans text-[0.55rem] font-normal normal-case tracking-normal text-muted">
-              {body.surface.summary}
+            <span className="line-clamp-1 max-w-full font-sans text-[0.55rem] font-normal normal-case tracking-normal text-white/75">
+              {body.hero || body.expandable
+                ? `${body.label} · ${body.surface.summary}`
+                : body.glance || body.surface.summary}
             </span>
           </>
         ) : body.surface?.type === "text" ? (
           <>
             <span className="line-clamp-2 max-w-full break-words text-[0.95em] leading-tight">
-              {body.surface.primary}
+              {body.label}
             </span>
-            <span className="line-clamp-1 max-w-full font-sans text-[0.55rem] font-normal normal-case tracking-normal text-muted">
-              {body.surface.secondary || body.label}
+            <span className="line-clamp-1 max-w-full font-sans text-[0.55rem] font-normal normal-case tracking-normal text-white/75">
+              {body.glance || body.surface.primary}
+              {body.surface.secondary ? ` · ${body.surface.secondary}` : ""}
             </span>
           </>
         ) : (
-          <span className="line-clamp-3 max-w-full break-words">{body.label}</span>
+          <>
+            <span className="line-clamp-2 max-w-full break-words">{body.label}</span>
+            {body.glance ? (
+              <span className="line-clamp-1 max-w-full font-sans text-[0.55rem] font-normal normal-case tracking-normal text-white/75">
+                {body.glance}
+              </span>
+            ) : null}
+          </>
         )}
-        {body.expandable ? (
-          <span className="mt-0.5 font-sans text-[0.5rem] font-normal normal-case tracking-normal text-muted/90">
-            open
-          </span>
-        ) : null}
       </span>
     </button>
   );

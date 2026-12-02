@@ -50,7 +50,10 @@ function effectiveSignals(node: IBubbleNode, order: number): IEffectiveNode {
   return {
     node,
     ageDays: node.ageDays ?? (ages.length > 0 ? Math.min(...ages) : null),
-    opens: Math.max(node.opens ?? 0, kids.reduce((s, k) => s + (k.opens ?? 0), 0)),
+    opens: Math.max(
+      node.opens ?? 0,
+      kids.reduce((s, k) => s + (k.opens ?? 0), 0),
+    ),
     pinned: Boolean(node.pinned) || kids.some((k) => k.pinned),
     done: kids.every((k) => Boolean(k.done)),
     order,

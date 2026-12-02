@@ -395,6 +395,8 @@ describe("defaultSettings", () => {
     expect(s.bubblePinnedIds).toEqual([]);
     expect(s.bubbleSortMode).toBe("balanced");
     expect(s.bubbleManualRanks).toEqual({});
+    expect(s.bubbleSortMode).toBe("balanced");
+    expect(s.bubbleManualRanks).toEqual({});
     expect(s.themePalette).toBe("glitch");
     expect(s.themeAccentsMatchWallpaper).toBe(true);
     expect(s.widgets.search).toBe(true);

@@ -24,10 +24,7 @@ import {
   type TUiShape,
 } from "./theme";
 import { coerceBubblePinnedIds } from "./bubbles/bubbles-pins";
-import {
-  coerceBubbleManualRanks,
-  coerceBubbleSortMode,
-} from "./bubbles/bubbles-preferences";
+import { coerceBubbleManualRanks, coerceBubbleSortMode } from "./bubbles/bubbles-preferences";
 import { coerceNewTabLayout, type TNewTabLayout } from "./bubbles/new-tab-layout";
 import type { TBubbleSortMode } from "./bubbles/bubbles-types";
 import { coercePeapixBingCountry, type TPeapixBingCountry } from "./bing-wallpaper-country";
@@ -98,6 +95,11 @@ export {
   NEW_TAB_LAYOUTS,
   type TNewTabLayout,
 } from "./bubbles/new-tab-layout";
+export {
+  BUBBLE_SORT_MODE_LABELS,
+  BUBBLE_SORT_MODES,
+  type TBubbleSortMode,
+} from "./bubbles/bubbles-types";
 export { coerceClockHourFormat, type TClockHourFormat } from "./clock-hour-format";
 export type { TWeatherPanelView } from "./weather/weather-panel-view";
 export type { TWeatherTenDayLayout } from "./weather/weather-ten-day-layout";

@@ -31,9 +31,7 @@ export function buildWeatherNowDetail(
   const hiLabel = firstDay
     ? formatTemperatureValue(firstDay.high, temperatureUnit, loc)
     : undefined;
-  const loLabel = firstDay
-    ? formatTemperatureValue(firstDay.low, temperatureUnit, loc)
-    : undefined;
+  const loLabel = firstDay ? formatTemperatureValue(firstDay.low, temperatureUnit, loc) : undefined;
   const windLabel =
     forecast.current.windSpeed != null ? `${Math.round(forecast.current.windSpeed)}` : undefined;
   const humidityLabel =
@@ -43,10 +41,7 @@ export function buildWeatherNowDetail(
 
   const hourly = (forecast.hourly ?? []).slice(0, 8).map((row, index) => ({
     label: index === 0 ? "Now" : formatHourLabel(row.time, loc),
-    tempLabel: formatTemperatureValue(row.temperature, temperatureUnit, loc).replace(
-      /[°CF]$/i,
-      "",
-    ),
+    tempLabel: formatTemperatureValue(row.temperature, temperatureUnit, loc).replace(/[°CF]$/i, ""),
     weatherCode: row.code,
   }));
 
@@ -147,10 +142,7 @@ export function resolveRecordsPanelDetail(
   if (panel.detail && panel.detail.kind !== "generic") {
     return panel.detail;
   }
-  if (
-    panel.nodeId.includes("weather") ||
-    panel.records.some((r) => r.id.startsWith("weather:"))
-  ) {
+  if (panel.nodeId.includes("weather") || panel.records.some((r) => r.id.startsWith("weather:"))) {
     if (panel.nodeId.includes("ten-day") || panel.nodeId.includes("10day")) {
       return parseWeatherDaysFromRecords(panel.records);
     }

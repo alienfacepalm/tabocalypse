@@ -29,16 +29,17 @@ function prefersReducedMotion(): boolean {
 }
 
 function lookForBody(body: IBubbleBody, timeSec: number, still: boolean): IBubblesOrbLook {
-  const alpha = body.dimmed ? 0.3 : 1;
+  const appear = body.appear >= 1 ? 1 : 1 - Math.pow(1 - Math.max(0, body.appear), 3);
+  const alpha = (body.dimmed ? 0.3 : 1) * Math.min(1, appear * 1.5);
   const glow = body.matched ? 0.9 : 0;
-  const wob = Math.max(-0.1, Math.min(0.1, body.wobble));
+  const wob = Math.max(-0.1, Math.min(0.1, body.wobble * 0.08));
   return {
-    hue: hueForBubbleAccent(body.accentIndex),
+    hue: typeof body.hue === "number" ? body.hue : hueForBubbleAccent(body.accentIndex),
     alpha,
     t: timeSec,
-    phase: orbPhaseForId(body.id),
+    phase: body.phase ?? orbPhaseForId(body.id),
     wob,
-    wobA: orbWobbleAngleForId(body.id),
+    wobA: body.wobbleAngle ?? orbWobbleAngleForId(body.id),
     glow,
     still,
   };
@@ -102,7 +103,9 @@ export function createBubblesCanvas2dRenderer(canvas: HTMLCanvasElement): IBubbl
     const still = prefersReducedMotion();
     const ordered = [...bodies].sort((a, b) => b.radius - a.radius);
     for (const body of ordered) {
-      const r = Math.max(8, body.radius);
+      if ((body.appear ?? 1) <= 0.01) continue;
+      const appear = body.appear >= 1 ? 1 : 1 - Math.pow(1 - Math.max(0, body.appear), 3);
+      const r = Math.max(8, body.radius * appear);
       drawBubblesGlassOrb(ctx, gfx, body.x, body.y, r, lookForBody(body, timeSec, still));
     }
   };

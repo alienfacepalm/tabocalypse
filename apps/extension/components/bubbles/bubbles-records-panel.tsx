@@ -1,11 +1,4 @@
-import {
-  CheckSquare,
-  ExternalLink,
-  NotebookPen,
-  Pin,
-  Square,
-  X,
-} from "lucide-react";
+import { CheckSquare, ExternalLink, NotebookPen, Pin, Square, X } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   mergeWeatherPanelDetails,
@@ -52,7 +45,9 @@ function RecordIcon({ record }: { record: IBubbleRecord }) {
     );
   }
   if (record.kind === "note") {
-    return <NotebookPen size={18} strokeWidth={2} className="shrink-0 text-amber-200" aria-hidden />;
+    return (
+      <NotebookPen size={18} strokeWidth={2} className="shrink-0 text-amber-200" aria-hidden />
+    );
   }
   return <ExternalLink size={18} strokeWidth={2} className="shrink-0 text-white/55" aria-hidden />;
 }
@@ -251,7 +246,11 @@ export function BubblesRecordsPanel({
     body = <WeatherNowBody detail={detail} />;
   } else if (detail?.kind === "weatherDays") {
     body = <WeatherDaysBody detail={detail} />;
-  } else if (weatherBundle.now && panel.nodeId.includes("weather") && !panel.nodeId.includes("ten")) {
+  } else if (
+    weatherBundle.now &&
+    panel.nodeId.includes("weather") &&
+    !panel.nodeId.includes("ten")
+  ) {
     body = <WeatherNowBody detail={weatherBundle.now} />;
   } else if (weatherBundle.days && panel.nodeId.includes("ten")) {
     body = <WeatherDaysBody detail={weatherBundle.days} />;

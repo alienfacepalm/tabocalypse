@@ -57,6 +57,7 @@ const sampleForecast = (): IWeatherForecast => ({
       feelsLikeLow: null,
     },
   ],
+  hourly: [],
 });
 
 const sampleBuoys = (): ILakesBuoyEntry[] => [

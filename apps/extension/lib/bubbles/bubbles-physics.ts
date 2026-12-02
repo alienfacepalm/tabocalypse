@@ -44,12 +44,17 @@ function radiusOptsForNode(node: IBubbleNode): {
   maxPx: number;
 } {
   const childCount = node.children?.length ?? 0;
-  const weather = node.surface?.type === "weather";
+  const weather = node.surface?.type === "weather" || Boolean(node.hero);
   return {
     childCount,
     minPx: weather ? 56 : 40,
-    maxPx: weather ? 120 : 100,
+    maxPx: weather ? 128 : 100,
   };
+}
+
+function hueForNode(node: IBubbleNode): number {
+  if (typeof node.hue === "number" && Number.isFinite(node.hue)) return node.hue;
+  return (node.accentIndex * 17 + 200) % 360;
 }
 
 function assignSlots(bodies: IBubbleBody[], width: number, height: number): void {
@@ -70,11 +75,13 @@ export function createBodiesFromNodes(
   const w = Math.max(1, width);
   const h = Math.max(1, height);
   const q = searchQuery.trim();
-  const bodies: IBubbleBody[] = nodes.map((node) => {
+  const ranked = [...nodes].sort((a, b) => b.priority - a.priority);
+  const bodies: IBubbleBody[] = ranked.map((node, index) => {
     const opts = radiusOptsForNode(node);
     const radius = radiusForPriority(node.priority, opts);
-    const matched = q ? labelMatchesSearch(node.label, q) : false;
+    const matched = q ? labelMatchesSearch(`${node.label} ${node.glance ?? ""}`, q) : false;
     const dimmed = q.length > 0 && !matched;
+    const phase = hashUnit(`${node.id}:phase`) * Math.PI * 2;
     return {
       id: node.id,
       label: node.label,
@@ -86,6 +93,10 @@ export function createBodiesFromNodes(
       records: node.records ? [...node.records] : [],
       surface: node.surface,
       pinned: Boolean(node.pinned),
+      glance: node.glance ?? "",
+      hue: hueForNode(node),
+      hero: Boolean(node.hero),
+      detail: node.detail,
       x: w * 0.5,
       y: h * 0.46,
       vx: 0,
@@ -98,6 +109,10 @@ export function createBodiesFromNodes(
       matched,
       dimmed,
       wobble: 0,
+      wobbleAngle: phase,
+      appear: 0,
+      delay: 0.08 + index * 0.05,
+      phase,
     };
   });
 
@@ -135,10 +150,14 @@ export function syncBodyTargets(
     body.records = node.records ? [...node.records] : [];
     body.surface = node.surface;
     body.pinned = Boolean(node.pinned);
+    body.glance = node.glance ?? "";
+    body.hue = hueForNode(node);
+    body.hero = Boolean(node.hero);
+    body.detail = node.detail;
     body.expandable = (node.children?.length ?? 0) > 0 || node.action.type === "expand";
     const opts = radiusOptsForNode(node);
     body.targetRadius = radiusForPriority(node.priority, opts);
-    body.matched = q ? labelMatchesSearch(node.label, q) : false;
+    body.matched = q ? labelMatchesSearch(`${node.label} ${node.glance ?? ""}`, q) : false;
     body.dimmed = q.length > 0 && !body.matched;
   }
   assignSlots(bodies, width, height);
@@ -166,6 +185,12 @@ function integrateBody(
 ): void {
   body.radius += (body.targetRadius - body.radius) * RADIUS_LERP;
   body.wobble *= WOBBLE_DECAY;
+
+  if (body.delay > 0) {
+    body.delay = Math.max(0, body.delay - BUBBLE_PHYSICS_DT_SEC);
+  } else if (body.appear < 1) {
+    body.appear = Math.min(1, body.appear + BUBBLE_PHYSICS_DT_SEC * 2.2);
+  }
 
   if (body.asleep) {
     body.x += (body.slotX - body.x) * 0.2;
@@ -278,6 +303,12 @@ function substep(world: IBubblePhysicsWorld, timeSec: number): void {
  * Advance the world by wall-clock `frameSec` using a fixed timestep accumulator.
  * Mutates bodies in place — callers should write DOM/GL from refs, not React state.
  */
+/** True when every body is asleep and fully appeared (safe to pause RAF). */
+export function isBubbleWorldSettled(world: IBubblePhysicsWorld): boolean {
+  if (world.bodies.length === 0) return true;
+  return world.bodies.every((b) => b.asleep && b.appear >= 1 && b.delay <= 0);
+}
+
 export function stepBubblePhysics(world: IBubblePhysicsWorld, frameSec: number): void {
   const { width, height, bodies } = world;
   if (width <= 0 || height <= 0 || bodies.length === 0) return;
@@ -291,9 +322,11 @@ export function stepBubblePhysics(world: IBubblePhysicsWorld, frameSec: number):
       body.vx = 0;
       body.vy = 0;
       body.wobble = 0;
+      body.appear = 1;
+      body.delay = 0;
+      body.asleep = true;
     }
     resolveCollisions(bodies);
-    // Re-home and sleep after collision separation
     for (const body of bodies) {
       body.x = body.slotX;
       body.y = body.slotY;
@@ -304,15 +337,22 @@ export function stepBubblePhysics(world: IBubblePhysicsWorld, frameSec: number):
     return;
   }
 
+  // Pause integration while fully settled (caller may also skip RAF when tab hidden).
+  if (isBubbleWorldSettled(world) && frameSec < 0.08) {
+    world.accumulatorSec = 0;
+    return;
+  }
+
   world.accumulatorSec += Math.min(0.1, Math.max(0, frameSec));
   let steps = 0;
-  let t = performance.now() / 1000;
+  let t = world.timeSec || performance.now() / 1000;
   while (world.accumulatorSec >= BUBBLE_PHYSICS_DT_SEC && steps < BUBBLE_PHYSICS_MAX_SUBSTEPS) {
     substep(world, t);
     world.accumulatorSec -= BUBBLE_PHYSICS_DT_SEC;
     t += BUBBLE_PHYSICS_DT_SEC;
     steps += 1;
   }
+  world.timeSec = t;
 }
 
 /** Wake a body (e.g. after drag). */
@@ -332,5 +372,6 @@ export function createBubbleWorld(
     bodies: createBodiesFromNodes(nodes, width, height, opts.searchQuery ?? ""),
     accumulatorSec: 0,
     reducedMotion: Boolean(opts.reducedMotion),
+    timeSec: 0,
   };
 }

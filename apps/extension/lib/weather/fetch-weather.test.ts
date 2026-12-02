@@ -60,6 +60,33 @@ describe("parseOpenMeteoForecastPayload", () => {
     });
     expect(forecast.daily[1]?.summary).toBe("Rain");
     expect(forecast.daily[1]?.precipChancePercent).toBe(80);
+    expect(forecast.hourly).toEqual([]);
+  });
+
+  it("parses hourly rows when present", () => {
+    const forecast = parseOpenMeteoForecastPayload(
+      {
+        current: { temperature_2m: 62, weather_code: 2 },
+        hourly: {
+          time: ["2026-06-09T18:00", "2026-06-09T19:00"],
+          temperature_2m: [62, 60],
+          weather_code: [2, 3],
+        },
+        daily: {
+          time: ["2026-06-09"],
+          weather_code: [2],
+          temperature_2m_max: [65],
+          temperature_2m_min: [48],
+        },
+      },
+      "fahrenheit",
+    );
+    expect(forecast.hourly).toHaveLength(2);
+    expect(forecast.hourly[0]).toMatchObject({
+      time: "2026-06-09T18:00",
+      temperature: 62,
+      code: 2,
+    });
   });
 
   it("throws when current temperature is missing", () => {

@@ -82,6 +82,7 @@ import { SettingsChangelogPanel } from "../../components/settings-changelog-pane
 import { SettingsFeedbackForm } from "../../components/settings-feedback-form";
 import { WidgetsSettingsToggles } from "../../components/widgets-settings-toggles";
 import { BubblesCanvas } from "../../components/bubbles/bubbles-canvas";
+import type { TBubbleSortMode } from "../../lib/bubbles/bubbles-types";
 import { runOneShotHudGeolocation } from "../../lib/hud-geolocation";
 import {
   patchHudGeoCoords,
@@ -1309,6 +1310,25 @@ function App({ initialSettings }: { initialSettings: ISettings }): React.JSX.Ele
     [persist],
   );
 
+  const onBubbleSortModeChange = useCallback(
+    (mode: TBubbleSortMode) => {
+      void persist((cur) => ({ ...cur, bubbleSortMode: mode }));
+    },
+    [persist],
+  );
+
+  const onBubbleManualRanksChange = useCallback(
+    (ranks: Record<string, number>) => {
+      void persist((cur) => ({ ...cur, bubbleManualRanks: ranks }));
+    },
+    [persist],
+  );
+
+  const bubblesLayoutEnabled = isExperimentalFeatureEnabled(
+    settings.experimentalFeatures,
+    "bubblesNewTab",
+  );
+
   const applySearchFocusOnNewTabIfNeeded = useCallback(() => {
     if (searchFocusAppliedRef.current) return;
     if (!settings.searchFocusOnNewTab) return;
@@ -2341,23 +2361,44 @@ function App({ initialSettings }: { initialSettings: ISettings }): React.JSX.Ele
                       <div className="acc-body">
                         <p className="muted sm mb-2">New tab layout</p>
                         <p className="muted sm mb-2">
-                          Classic HUD is the default panel canvas. Bubbles is an experimental
-                          physics layout that sorts content by importance (prototype).
+                          Classic HUD is the default panel canvas. Bubbles is an experimental glass
+                          orb layout — enable it under{" "}
+                          <strong className="font-semibold text-text">
+                            Settings › Experimental
+                          </strong>{" "}
+                          first, then choose it here.
                         </p>
                         <div className="row wrap">
-                          {NEW_TAB_LAYOUTS.map((layout) => (
-                            <button
-                              key={layout}
-                              type="button"
-                              className={s.newTabLayout === layout ? "btn primary" : "btn"}
-                              aria-pressed={s.newTabLayout === layout}
-                              onClick={() =>
-                                void persist((cur) => ({ ...cur, newTabLayout: layout }))
-                              }
-                            >
-                              {NEW_TAB_LAYOUT_LABELS[layout]}
-                            </button>
-                          ))}
+                          {NEW_TAB_LAYOUTS.map((layout) => {
+                            const bubblesLocked =
+                              layout === "bubbles" &&
+                              !isExperimentalFeatureEnabled(
+                                s.experimentalFeatures,
+                                "bubblesNewTab",
+                              );
+                            return (
+                              <button
+                                key={layout}
+                                type="button"
+                                className={s.newTabLayout === layout ? "btn primary" : "btn"}
+                                aria-pressed={s.newTabLayout === layout}
+                                disabled={bubblesLocked}
+                                title={
+                                  bubblesLocked
+                                    ? "Turn on Bubbles new-tab layout under Settings › Experimental"
+                                    : undefined
+                                }
+                                onClick={() =>
+                                  void persist((cur) => ({
+                                    ...cur,
+                                    newTabLayout: layout,
+                                  }))
+                                }
+                              >
+                                {NEW_TAB_LAYOUT_LABELS[layout]}
+                              </button>
+                            );
+                          })}
                         </div>
                         <p className="muted sm mb-2 mt-4">Base mode</p>
                         <div className="row wrap">
@@ -5071,11 +5112,15 @@ function App({ initialSettings }: { initialSettings: ISettings }): React.JSX.Ele
           ) : null}
 
           <main className="hud-main">
-            {s.newTabLayout === "bubbles" ? (
+            {s.newTabLayout === "bubbles" && bubblesLayoutEnabled ? (
               <BubblesCanvas
                 modelInput={bubblesModelInput}
                 bubblePinnedIds={s.bubblePinnedIds}
                 onBubblePinnedIdsChange={onBubblePinnedIdsChange}
+                bubbleSortMode={s.bubbleSortMode}
+                onBubbleSortModeChange={onBubbleSortModeChange}
+                bubbleManualRanks={s.bubbleManualRanks}
+                onBubbleManualRanksChange={onBubbleManualRanksChange}
                 permissionsEpoch={permissionsEpoch}
                 lat={hudGeo.lat}
                 lon={hudGeo.lon}

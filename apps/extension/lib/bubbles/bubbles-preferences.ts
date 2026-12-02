@@ -1,9 +1,6 @@
 /** Coerce Bubbles layout prefs (sort mode, manual ranks). */
 
-import {
-  BUBBLE_SORT_MODES,
-  type TBubbleSortMode,
-} from "./bubbles-types";
+import { BUBBLE_SORT_MODES, type TBubbleSortMode } from "./bubbles-types";
 
 export function coerceBubbleSortMode(
   raw: unknown,

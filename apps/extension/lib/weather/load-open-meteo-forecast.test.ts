@@ -51,6 +51,7 @@ const sampleForecast = (): IWeatherForecast => ({
       feelsLikeLow: 13,
     },
   ],
+  hourly: [],
 });
 
 describe("loadOpenMeteoForecast", () => {
