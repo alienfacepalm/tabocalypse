@@ -21,6 +21,10 @@ import {
   syncBodyTargets,
   wakeBubbleBody,
 } from "../../lib/bubbles/bubbles-physics";
+import {
+  buildWeatherDaysDetail,
+  buildWeatherPanelDetail,
+} from "../../lib/bubbles/bubbles-records-detail";
 import { toggleBubblePin } from "../../lib/bubbles/bubbles-priority";
 import type {
   IBubbleBody,
@@ -387,33 +391,58 @@ export function BubblesCanvas({
     return () => ro.disconnect();
   }, []);
 
-  const openRecordsForBody = useCallback((body: IBubbleBody) => {
-    const records =
-      body.records.length > 0
-        ? body.records
-        : [
-            {
-              id: body.id,
-              kind: body.kind === "group" ? ("widget" as const) : body.kind,
-              title: body.label,
-            },
-          ];
-    setRecordsPanel({
-      nodeId: body.id,
-      label: body.label,
-      kind: body.kind,
-      accentIndex: body.accentIndex,
-      records,
-      pinned: body.pinned,
-      origin: {
-        x: body.x - body.radius,
-        y: body.y - body.radius,
-        width: body.radius * 2,
-        height: body.radius * 2,
-      },
-    });
-    setStatus(`Records · ${body.label}`);
-  }, []);
+  const openRecordsForBody = useCallback(
+    (body: IBubbleBody) => {
+      const records =
+        body.records.length > 0
+          ? body.records
+          : [
+              {
+                id: body.id,
+                kind: body.kind === "group" ? ("widget" as const) : body.kind,
+                title: body.label,
+              },
+            ];
+      const parentLabel =
+        breadcrumbParts.length > 1
+          ? breadcrumbParts[breadcrumbParts.length - 1]?.label
+          : undefined;
+      let detail = body.detail;
+      if (!detail && body.id.startsWith("weather:") && weather?.forecast) {
+        detail =
+          body.id.includes("ten-day") || body.id.includes("10day")
+            ? buildWeatherDaysDetail(
+                weather.forecast,
+                weather.temperatureUnit,
+                weather.locale,
+              )
+            : buildWeatherPanelDetail(
+                weather.forecast,
+                weather.temperatureUnit,
+                weather.locale,
+              );
+      }
+      setRecordsPanel({
+        nodeId: body.id,
+        label: body.label,
+        kind: body.kind,
+        accentIndex: body.accentIndex,
+        records,
+        pinned: body.pinned,
+        parentLabel,
+        hue: body.hue,
+        detail,
+        origin: {
+          x: body.x - body.radius,
+          y: body.y - body.radius,
+          width: body.radius * 2,
+          height: body.radius * 2,
+        },
+      });
+      setStatus(`Records · ${body.label}`);
+    },
+    [breadcrumbParts, weather],
+  );
 
   const expandInto = useCallback((body: IBubbleBody) => {
     const finish = () => {

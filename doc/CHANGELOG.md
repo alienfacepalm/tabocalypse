@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- **Bubbles** frosted records card — leaf opens a rounded, backdrop-blurred panel (reference-style) with rich Weather “Right now” and 10-day rows, widget-specific layouts for notes, links, markets, and more, plus Pin / More important / Less important pill actions.
 - **Weather** widget location map — you can now zoom in two more levels (max zoom 17 → 19).
 - The extension now declares the `geolocation` permission for **Use my location** / automatic location. Location is still only read when you ask for it and the coordinates stay in your browser settings, but the browser no longer shows its own allow-location prompt first. Declaring the permission stops Chrome and Edge from logging an "Is the 'geolocation' permission appropriate?" error on the extension's Errors page. Browsers may show a location permission notice when the extension updates.
 - **Licensing** — the extension is now released under **AGPL-3.0** and `@tabocalypse/plugin-sdk` under **MIT** (`LICENSE` files added; `license` fields set). Monetization direction (one-off purchases such as a lifetime Pro unlock, signed packs, theme suites, and brand kits, plus donations of any kind; no ads, no scheduled obligations, no in-extension checkout) is documented in `doc/PLAN/MONETIZATION.md` and `doc/PLAN/THEME-SUITES.md`; the support page, store listing, and privacy copy describe tips with no perks and no monthly pack drop.
